@@ -1,7 +1,7 @@
 package com.bd.blooddonorfinder.kafka.consumer;
 
-import com.bd.blooddonorfinder.exception.EmailDeliveryException;
-import com.bd.blooddonorfinder.exception.EmailPayloadException;
+import com.bd.blooddonorfinder.shared.exception.EmailDeliveryException;
+import com.bd.blooddonorfinder.shared.exception.EmailPayloadException;
 import com.bd.blooddonorfinder.kafka.idempotency.ProcessedEventStore;
 import com.bd.blooddonorfinder.kafka.model.events.EmailNotificationEvent;
 import com.bd.blooddonorfinder.kafka.outbox.EmailOutboxDeliveryTracker;

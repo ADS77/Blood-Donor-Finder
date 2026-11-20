@@ -1,13 +1,13 @@
 package com.bd.blooddonorfinder.worker;
 
-import com.bd.blooddonorfinder.model.BloodRequest;
-import com.bd.blooddonorfinder.model.enums.RequestUrgency;
-import com.bd.blooddonorfinder.model.es.documents.DonorSearchDocument;
-import com.bd.blooddonorfinder.model.enums.NotificationType;
+import com.bd.blooddonorfinder.modules.request.domain.model.BloodRequest;
+import com.bd.blooddonorfinder.modules.request.domain.model.RequestUrgency;
+import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.documents.DonorSearchDocument;
+import com.bd.blooddonorfinder.modules.notification.domain.model.NotificationType;
 import com.bd.blooddonorfinder.payload.response.NearbyDonorSearchResponse;
-import com.bd.blooddonorfinder.repository.BloodRequestRepository;
-import com.bd.blooddonorfinder.service.NotificationService;
-import com.bd.blooddonorfinder.service.es.UserElasticSearchService;
+import com.bd.blooddonorfinder.modules.request.domain.repository.BloodRequestRepository;
+import com.bd.blooddonorfinder.modules.notification.application.service.NotificationService;
+import com.bd.blooddonorfinder.modules.geosearch.application.service.es.UserElasticSearchService;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.core.LockAssert;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;

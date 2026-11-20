@@ -1,14 +1,14 @@
 package com.bd.blooddonorfinder.worker.service;
 
-import com.bd.blooddonorfinder.kafka.model.BaseEvent;
-import com.bd.blooddonorfinder.kafka.model.events.UserGeoEnrichedEvent;
-import com.bd.blooddonorfinder.kafka.producer.GenericKafkaEventProducer;
-import com.bd.blooddonorfinder.model.common.GeoLocation;
+import com.bd.blooddonorfinder.shared.messaging.model.BaseEvent;
+import com.bd.blooddonorfinder.shared.messaging.model.events.UserGeoEnrichedEvent;
+import com.bd.blooddonorfinder.shared.messaging.producer.GenericKafkaEventProducer;
+import com.bd.blooddonorfinder.shared.domain.GeoLocation;
 import com.bd.blooddonorfinder.payload.response.GeoResponse;
-import com.bd.blooddonorfinder.model.common.User;
-import com.bd.blooddonorfinder.model.enums.GeoStatus;
-import com.bd.blooddonorfinder.repository.UserRepository;
-import com.bd.blooddonorfinder.service.GeoLocationService;
+import com.bd.blooddonorfinder.modules.user.domain.model.User;
+import com.bd.blooddonorfinder.shared.domain.GeoStatus;
+import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
+import com.bd.blooddonorfinder.modules.geosearch.application.service.GeoLocationService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;

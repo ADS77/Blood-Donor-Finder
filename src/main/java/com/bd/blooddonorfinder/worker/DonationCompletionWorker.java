@@ -1,7 +1,7 @@
 package com.bd.blooddonorfinder.worker;
 
-import com.bd.blooddonorfinder.repository.BloodRequestRepository;
-import com.bd.blooddonorfinder.service.DonationService;
+import com.bd.blooddonorfinder.modules.request.domain.repository.BloodRequestRepository;
+import com.bd.blooddonorfinder.modules.donation.application.service.DonationService;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.core.LockAssert;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;

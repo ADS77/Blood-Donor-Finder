@@ -1,7 +1,7 @@
 package com.bd.blooddonorfinder.payload.response;
 
-import com.bd.blooddonorfinder.model.common.GeoLocation;
-import com.bd.blooddonorfinder.model.common.User;
+import com.bd.blooddonorfinder.shared.domain.GeoLocation;
+import com.bd.blooddonorfinder.modules.user.domain.model.User;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;

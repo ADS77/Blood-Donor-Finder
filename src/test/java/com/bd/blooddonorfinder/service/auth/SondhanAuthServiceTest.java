@@ -1,13 +1,13 @@
 package com.bd.blooddonorfinder.service.auth;
 
-import com.bd.blooddonorfinder.exception.AccountLockedException;
-import com.bd.blooddonorfinder.exception.AuthException;
-import com.bd.blooddonorfinder.exception.InvalidOtpException;
-import com.bd.blooddonorfinder.exception.InvalidOtpPurposeException;
-import com.bd.blooddonorfinder.exception.OtpAlreadyUsedException;
-import com.bd.blooddonorfinder.exception.OtpExpiredException;
-import com.bd.blooddonorfinder.exception.RateLimitExceededException;
-import com.bd.blooddonorfinder.exception.enums.ErrorCode;
+import com.bd.blooddonorfinder.shared.exception.AccountLockedException;
+import com.bd.blooddonorfinder.shared.exception.AuthException;
+import com.bd.blooddonorfinder.shared.exception.InvalidOtpException;
+import com.bd.blooddonorfinder.shared.exception.InvalidOtpPurposeException;
+import com.bd.blooddonorfinder.shared.exception.OtpAlreadyUsedException;
+import com.bd.blooddonorfinder.shared.exception.OtpExpiredException;
+import com.bd.blooddonorfinder.shared.exception.RateLimitExceededException;
+import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
 import com.bd.blooddonorfinder.model.common.User;
 import com.bd.blooddonorfinder.model.enums.AuditEvent;
 import com.bd.blooddonorfinder.model.enums.OtpPurpose;

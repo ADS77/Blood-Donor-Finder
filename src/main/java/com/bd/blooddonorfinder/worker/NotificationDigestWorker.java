@@ -1,12 +1,12 @@
 package com.bd.blooddonorfinder.worker;
 
-import com.bd.blooddonorfinder.model.common.User;
-import com.bd.blooddonorfinder.model.enums.NotificationType;
-import com.bd.blooddonorfinder.model.notification.Notification;
-import com.bd.blooddonorfinder.payload.response.NotificationDto;
-import com.bd.blooddonorfinder.repository.NotificationRepository;
-import com.bd.blooddonorfinder.repository.UserRepository;
-import com.bd.blooddonorfinder.service.NotificationManager;
+import com.bd.blooddonorfinder.modules.user.domain.model.User;
+import com.bd.blooddonorfinder.modules.notification.domain.model.NotificationType;
+import com.bd.blooddonorfinder.modules.notification.domain.model.notification.Notification;
+import com.bd.blooddonorfinder.modules.notification.application.dto.NotificationDto;
+import com.bd.blooddonorfinder.modules.notification.domain.repository.NotificationRepository;
+import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
+import com.bd.blooddonorfinder.modules.notification.application.service.NotificationManager;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.core.LockAssert;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -133,6 +133,9 @@ public class NotificationDigestWorker {
         Object senderName = notification.getPayload().get("senderName");
         Object preview = notification.getPayload().get("preview");
         return switch (notification.getType()) {
+            case OTP -> "You received a verification code.";
+            case DONOR_ALERT -> "Blood donor alert in your area.";
+            case DIGEST -> "Notification digest summary.";
             case CHAT_MESSAGE -> (senderName != null ? senderName + ": " : "New message: ")
                     + (preview != null ? preview : "");
             case CHAT_OPENED -> "A chat was opened for one of your blood requests — reply when you're ready.";

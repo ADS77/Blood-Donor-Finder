@@ -1,8 +1,8 @@
 package com.bd.blooddonorfinder.worker;
 
-import com.bd.blooddonorfinder.model.common.User;
-import com.bd.blooddonorfinder.model.enums.GeoStatus;
-import com.bd.blooddonorfinder.repository.UserRepository;
+import com.bd.blooddonorfinder.modules.user.domain.model.User;
+import com.bd.blooddonorfinder.shared.domain.GeoStatus;
+import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
 import com.bd.blooddonorfinder.worker.service.GeoEnrichmentTransactionalService;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.core.LockAssert;

@@ -1,6 +1,6 @@
 package com.bd.blooddonorfinder.exception;
 
-import com.bd.blooddonorfinder.exception.enums.ErrorCode;
+import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
 import com.bd.blooddonorfinder.payload.request.LoginRequest;
 import com.bd.blooddonorfinder.payload.request.VerifyOtpRequest;
 import com.bd.blooddonorfinder.payload.response.ApiErrorResponse;

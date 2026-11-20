@@ -1,9 +1,9 @@
 package com.bd.blooddonorfinder.payload.request;
 
-import com.bd.blooddonorfinder.model.enums.BloodGroup;
-import com.bd.blooddonorfinder.model.enums.RequestStatus;
-import com.bd.blooddonorfinder.model.enums.RequestUrgency;
-import com.bd.blooddonorfinder.payload.enums.BloodRequestScope;
+import com.bd.blooddonorfinder.shared.domain.BloodGroup;
+import com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus;
+import com.bd.blooddonorfinder.modules.request.domain.model.RequestUrgency;
+import com.bd.blooddonorfinder.modules.request.application.dto.BloodRequestScope;
 
 /**
  * Read-side filters for the blood-request list. Kept separate from the

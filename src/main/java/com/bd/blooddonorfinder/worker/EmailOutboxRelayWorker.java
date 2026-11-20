@@ -1,10 +1,10 @@
 package com.bd.blooddonorfinder.worker;
 
-import com.bd.blooddonorfinder.exception.KafkaPublishException;
-import com.bd.blooddonorfinder.kafka.model.events.EmailNotificationEvent;
-import com.bd.blooddonorfinder.kafka.outbox.EmailOutboxRelayService;
-import com.bd.blooddonorfinder.kafka.producer.GenericKafkaEventProducer;
-import com.bd.blooddonorfinder.model.EmailOutboxMessage;
+import com.bd.blooddonorfinder.shared.exception.KafkaPublishException;
+import com.bd.blooddonorfinder.shared.messaging.model.events.EmailNotificationEvent;
+import com.bd.blooddonorfinder.shared.messaging.outbox.EmailOutboxRelayService;
+import com.bd.blooddonorfinder.shared.messaging.producer.GenericKafkaEventProducer;
+import com.bd.blooddonorfinder.shared.messaging.outbox.EmailOutboxMessage;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;

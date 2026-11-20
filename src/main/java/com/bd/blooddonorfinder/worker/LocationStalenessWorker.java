@@ -1,9 +1,9 @@
 package com.bd.blooddonorfinder.worker;
 
-import com.bd.blooddonorfinder.model.common.User;
-import com.bd.blooddonorfinder.model.enums.NotificationType;
-import com.bd.blooddonorfinder.repository.UserRepository;
-import com.bd.blooddonorfinder.service.NotificationService;
+import com.bd.blooddonorfinder.modules.user.domain.model.User;
+import com.bd.blooddonorfinder.modules.notification.domain.model.NotificationType;
+import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
+import com.bd.blooddonorfinder.modules.notification.application.service.NotificationService;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.core.LockAssert;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;

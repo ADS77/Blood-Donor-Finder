@@ -1,7 +1,7 @@
 package com.bd.blooddonorfinder.service;
 
-import com.bd.blooddonorfinder.exception.AuthException;
-import com.bd.blooddonorfinder.exception.enums.ErrorCode;
+import com.bd.blooddonorfinder.shared.exception.AuthException;
+import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
 import com.bd.blooddonorfinder.model.BloodRequest;
 import com.bd.blooddonorfinder.model.common.User;
 import com.bd.blooddonorfinder.model.enums.BloodGroup;

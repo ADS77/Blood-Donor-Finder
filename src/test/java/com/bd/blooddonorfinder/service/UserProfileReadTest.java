@@ -1,6 +1,6 @@
 package com.bd.blooddonorfinder.service;
 
-import com.bd.blooddonorfinder.exception.UserNotFoundException;
+import com.bd.blooddonorfinder.shared.exception.UserNotFoundException;
 import com.bd.blooddonorfinder.kafka.producer.GenericKafkaEventProducer;
 import com.bd.blooddonorfinder.model.PiiToken;
 import com.bd.blooddonorfinder.model.common.GeoLocation;

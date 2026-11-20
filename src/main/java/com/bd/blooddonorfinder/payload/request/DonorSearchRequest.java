@@ -1,7 +1,7 @@
 package com.bd.blooddonorfinder.payload.request;
 
-import com.bd.blooddonorfinder.model.common.GeoLocation;
-import com.bd.blooddonorfinder.model.enums.BloodGroup;
+import com.bd.blooddonorfinder.shared.domain.GeoLocation;
+import com.bd.blooddonorfinder.shared.domain.BloodGroup;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
