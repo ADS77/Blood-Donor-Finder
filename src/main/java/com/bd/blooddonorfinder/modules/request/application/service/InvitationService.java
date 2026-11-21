@@ -3,8 +3,12 @@ package com.bd.blooddonorfinder.modules.request.application.service;
 import com.bd.blooddonorfinder.modules.request.application.dto.*;
 import com.bd.blooddonorfinder.modules.request.domain.model.*;
 import com.bd.blooddonorfinder.modules.request.domain.repository.*;
+import com.bd.blooddonorfinder.modules.trust.application.dto.RateLimitStatusDto;
+import com.bd.blooddonorfinder.modules.trust.application.service.RateLimitService;
+import com.bd.blooddonorfinder.modules.trust.domain.model.RateLimitAction;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
+import com.bd.blooddonorfinder.shared.exception.RateLimitExceededException;
 import com.bd.blooddonorfinder.shared.messaging.producer.GenericKafkaEventProducer;
 import com.bd.blooddonorfinder.shared.messaging.model.events.*;
 import lombok.RequiredArgsConstructor;
@@ -29,10 +33,19 @@ public class InvitationService {
     private final DonorQuestionRepository questionRepository;
     private final RequestScheduleRepository scheduleRepository;
     private final GenericKafkaEventProducer eventProducer;
+    private final RateLimitService rateLimitService;
 
     @Transactional
     public List<InvitationDto> sendInvitations(UUID requestId, UUID requesterId, SendInvitationRequest request) {
-        // TODO: Implement rate limiting (10 invitations per hour)
+        // Rate limit check: 10 invitations per hour
+        if (!rateLimitService.checkAndIncrementRateLimit(requesterId, RateLimitAction.SEND_INVITATION)) {
+            RateLimitStatusDto status = rateLimitService.getRateLimitStatus(requesterId, RateLimitAction.SEND_INVITATION);
+            long retryAfterSeconds = java.time.Duration.between(java.time.Instant.now(), status.getWindowEnd()).getSeconds();
+            throw new RateLimitExceededException(
+                    "Invitation limit exceeded. " + status.getRemainingCount() +
+                            " remaining. Try again in " + formatDuration(retryAfterSeconds) + ".",
+                    retryAfterSeconds);
+        }
 
         BloodRequest bloodRequest = requestRepository.findById(requestId)
                 .orElseThrow(() -> new RuntimeException("Request not found"));
@@ -256,7 +269,15 @@ public class InvitationService {
 
     @Transactional
     public void renotifyDonors(UUID requestId, UUID requesterId) {
-        // TODO: Implement rate limiting (1 renotification per 30 minutes)
+        // Rate limit: 1 renotification per 30 minutes
+        if (!rateLimitService.checkAndIncrementRateLimit(requesterId, RateLimitAction.RENOTIFY_DONORS)) {
+            RateLimitStatusDto status = rateLimitService.getRateLimitStatus(requesterId, RateLimitAction.RENOTIFY_DONORS);
+            long retryAfterSeconds = java.time.Duration.between(java.time.Instant.now(), status.getWindowEnd()).getSeconds();
+            throw new RateLimitExceededException(
+                    "Renotification too soon. Try again in " + formatDuration(retryAfterSeconds) + ".",
+                    retryAfterSeconds);
+        }
+
         BloodRequest request = requestRepository.findById(requestId)
                 .orElseThrow(() -> new RuntimeException("Request not found"));
 
@@ -351,5 +372,26 @@ public class InvitationService {
                 .respondedAt(invitation.getRespondedAt())
                 .expiresAt(invitation.getExpiresAt())
                 .build();
+    }
+
+    /**
+     * Format duration in seconds to human-readable format (e.g., "5 minutes", "1 hour 30 minutes")
+     */
+    private String formatDuration(long seconds) {
+        if (seconds < 60) {
+            return seconds + " second" + (seconds != 1 ? "s" : "");
+        } else if (seconds < 3600) {
+            long minutes = seconds / 60;
+            return minutes + " minute" + (minutes != 1 ? "s" : "");
+        } else {
+            long hours = seconds / 3600;
+            long remainingMinutes = (seconds % 3600) / 60;
+            if (remainingMinutes == 0) {
+                return hours + " hour" + (hours != 1 ? "s" : "");
+            } else {
+                return hours + " hour" + (hours != 1 ? "s" : "") + " " +
+                        remainingMinutes + " minute" + (remainingMinutes != 1 ? "s" : "");
+            }
+        }
     }
 }
