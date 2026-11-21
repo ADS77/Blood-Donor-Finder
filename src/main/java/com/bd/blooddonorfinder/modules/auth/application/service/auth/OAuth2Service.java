@@ -13,6 +13,9 @@ import com.bd.blooddonorfinder.shared.exception.AuthException;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
 import com.bd.blooddonorfinder.shared.infrastructure.audit.AuditEvent;
 import com.bd.blooddonorfinder.shared.infrastructure.audit.audit.AuditService;
+import com.bd.blooddonorfinder.shared.messaging.model.events.OAuth2LoginEvent;
+import com.bd.blooddonorfinder.shared.messaging.model.events.SessionCreatedEvent;
+import com.bd.blooddonorfinder.shared.messaging.producer.GenericKafkaEventProducer;
 import com.bd.blooddonorfinder.shared.security.CustomUserDetailsService;
 import com.bd.blooddonorfinder.shared.security.UserPrincipal;
 import com.bd.blooddonorfinder.shared.security.context.SondhanClientContext;
@@ -45,6 +48,7 @@ public class OAuth2Service {
     private final JwtTokenProvider tokenProvider;
     private final SessionManagementService sessionManagementService;
     private final AuditService auditService;
+    private final GenericKafkaEventProducer eventProducer;
 
     @Value("${oauth2.google.client-id}")
     private String googleClientId;
@@ -104,16 +108,33 @@ public class OAuth2Service {
             // Create session
             DeviceType deviceType = parseDeviceType(request.getDeviceType());
             LocalDateTime tokenExpiry = LocalDateTime.now().plusSeconds(tokenResponse.getExpiresIn());
+            String jti = extractJtiFromToken(tokenResponse.getAccessToken());
 
             sessionManagementService.createSession(
                     user.getId(),
-                    extractJtiFromToken(tokenResponse.getAccessToken()),
+                    jti,
                     request.getDeviceName(),
                     deviceType,
                     clientContext.getIpAddress(),
                     clientContext.getUserAgent(),
                     tokenExpiry
             );
+
+            // Publish OAuth2 login event
+            try {
+                OAuth2LoginEvent loginEvent = OAuth2LoginEvent.of(
+                        user.getId(),
+                        OAuth2Provider.GOOGLE.name(),
+                        providerUserId,
+                        email,
+                        clientContext.getIpAddress(),
+                        clientContext.getUserAgent(),
+                        isNewUser
+                );
+                eventProducer.publishEvent(loginEvent);
+            } catch (Exception e) {
+                log.error("Failed to publish OAuth2LoginEvent for userId: {}", user.getId(), e);
+            }
 
             // Audit log
             String metadata = String.format("{\"provider\":\"GOOGLE\",\"is_new_user\":%b}", isNewUser);
