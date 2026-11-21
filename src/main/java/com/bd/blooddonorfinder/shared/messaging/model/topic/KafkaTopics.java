@@ -16,7 +16,10 @@ public enum KafkaTopics {
     PASSWORD_CHANGED("auth.password.changed", PasswordChangedEvent.class),
     SESSION_CREATED("auth.session.created", SessionCreatedEvent.class),
     OAUTH2_LOGIN("auth.oauth2.login", OAuth2LoginEvent.class),
-    SESSION_REVOKED("auth.session.revoked", SessionRevokedEvent.class);
+    SESSION_REVOKED("auth.session.revoked", SessionRevokedEvent.class),
+    USER_BLOCKED("user.blocked", UserBlockedEvent.class),
+    DATA_EXPORT_REQUESTED("user.data-export.requested", DataExportRequestedEvent.class),
+    SELF_REPORTED_DONATION_ADDED("donation.self-reported.added", SelfReportedDonationAddedEvent.class);
 
     private final String topicName;
     private final Class<? extends BaseEvent> eventClass;
