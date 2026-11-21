@@ -21,6 +21,9 @@ import com.bd.blooddonorfinder.shared.security.UserPrincipal;
 import com.bd.blooddonorfinder.shared.security.context.SondhanClientContext;
 import com.bd.blooddonorfinder.shared.security.exception.InvalidJwtTokenException;
 import com.bd.blooddonorfinder.shared.security.jwt.JwtTokenProvider;
+import com.bd.blooddonorfinder.shared.utils.PiiTokenizer;
+import com.bd.blooddonorfinder.modules.auth.domain.model.PiiToken;
+import com.bd.blooddonorfinder.modules.auth.domain.model.PiiType;
 import com.google.api.client.googleapis.auth.oauth2.GoogleIdToken;
 import com.google.api.client.googleapis.auth.oauth2.GoogleIdTokenVerifier;
 import com.google.api.client.http.javanet.NetHttpTransport;
@@ -49,6 +52,7 @@ public class OAuth2Service {
     private final SessionManagementService sessionManagementService;
     private final AuditService auditService;
     private final GenericKafkaEventProducer eventProducer;
+    private final PiiTokenizer piiTokenizer;
 
     @Value("${oauth2.google.client-id}")
     private String googleClientId;
@@ -95,10 +99,35 @@ public class OAuth2Service {
                     oauth2AccountRepository.save(oauth2Account);
                 }
             } else {
-                // TODO: Implement user creation with PII token system
-                // For now, OAuth2 login only works for users who have already registered
-                throw new AuthException(ErrorCode.USER_NOT_FOUND,
-                        "No account found for this Google account. Please register first.");
+                // Create new user with Google account data
+                PiiToken emailToken = piiTokenizer.findOrCreate(email, PiiType.EMAIL);
+
+                User newUser = new User();
+                String[] nameParts = name.split(" ", 2);
+                newUser.setFirstName(nameParts[0]);
+                newUser.setLastName(nameParts.length > 1 ? nameParts[1] : "");
+                newUser.setEmailToken(emailToken);
+                newUser.setPassword(UUID.randomUUID().toString()); // OAuth-only account, no password login
+                newUser.setIsVerified(true); // Google account is verified
+                newUser.setActive(true);
+                newUser.setIsAvailable(false); // Not available until profile is complete (phone + blood group)
+                newUser = userRepository.save(newUser);
+
+                // Link OAuth2 account to new user
+                oauth2Account = new OAuth2Account();
+                oauth2Account.setUser(newUser);
+                oauth2Account.setProvider(OAuth2Provider.GOOGLE);
+                oauth2Account.setProviderUserId(providerUserId);
+                oauth2Account.setEmail(email);
+                oauth2Account.setDisplayName(name);
+                oauth2Account.setAvatarUrl(pictureUrl);
+                oauth2AccountRepository.save(oauth2Account);
+
+                isNewUser = true;
+                user = newUser;
+
+                log.info("Created new user via OAuth2: userId={}, provider=GOOGLE, email={}",
+                        newUser.getId(), email);
             }
 
             // Generate JWT tokens
