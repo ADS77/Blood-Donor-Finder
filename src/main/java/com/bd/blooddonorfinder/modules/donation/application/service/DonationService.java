@@ -44,4 +44,10 @@ public interface DonationService {
      * cancels the request. Both notify the donor.
      */
     DonationDto adminResolve(UUID requestId, boolean approve, String note);
+
+    /** List pending completion confirmations for a requester. */
+    List<DonationDto> getPendingCompletions(UUID requesterId, Integer size);
+
+    /** Get completion confirmation detail for a specific request. */
+    DonationDto getCompletionDetail(UUID requesterId, UUID requestId);
 }

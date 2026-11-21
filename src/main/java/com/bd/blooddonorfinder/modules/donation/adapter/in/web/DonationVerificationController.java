@@ -2,10 +2,12 @@ package com.bd.blooddonorfinder.modules.donation.adapter.in.web;
 
 import com.bd.blooddonorfinder.modules.donation.application.dto.AddClarificationRequest;
 import com.bd.blooddonorfinder.modules.donation.application.dto.DisputeClarificationDto;
+import com.bd.blooddonorfinder.modules.donation.application.dto.DonationDto;
 import com.bd.blooddonorfinder.modules.donation.application.dto.DonationEvidenceDto;
 import com.bd.blooddonorfinder.modules.donation.application.dto.EvidenceUploadRequest;
 import com.bd.blooddonorfinder.modules.donation.application.service.DisputeService;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationEvidenceService;
+import com.bd.blooddonorfinder.modules.donation.application.service.DonationService;
 import com.bd.blooddonorfinder.modules.donation.domain.model.DisputeClarificationRole;
 import com.bd.blooddonorfinder.payload.response.RestApiResponse;
 import com.bd.blooddonorfinder.shared.security.UserPrincipal;
@@ -33,6 +35,7 @@ public class DonationVerificationController {
 
     private final DonationEvidenceService evidenceService;
     private final DisputeService disputeService;
+    private final DonationService donationService;
 
     @PostMapping("/evidence")
     @Operation(summary = "Upload evidence", description = "Upload receipt/slip photo as proof of donation")
@@ -45,16 +48,20 @@ public class DonationVerificationController {
 
     @GetMapping("/completions")
     @Operation(summary = "List pending confirmations", description = "Get list of donations pending completion confirmation")
-    public ResponseEntity<Map<String, String>> getPendingCompletions() {
-        // TODO: Implement listing pending completions
-        return ResponseEntity.ok(Map.of("message", "Pending completions (not yet implemented)"));
+    public ResponseEntity<RestApiResponse<List<DonationDto>>> getPendingCompletions(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestParam(required = false) Integer size) {
+        List<DonationDto> completions = donationService.getPendingCompletions(principal.getId(), size);
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, completions));
     }
 
     @GetMapping("/completions/{id}")
     @Operation(summary = "Completion detail", description = "View completion confirmation details")
-    public ResponseEntity<Map<String, String>> getCompletionDetail(@PathVariable UUID id) {
-        // TODO: Implement completion detail view
-        return ResponseEntity.ok(Map.of("message", "Completion detail (not yet implemented)"));
+    public ResponseEntity<RestApiResponse<DonationDto>> getCompletionDetail(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable UUID id) {
+        DonationDto completion = donationService.getCompletionDetail(principal.getId(), id);
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, completion));
     }
 
     @PostMapping("/disputes/{id}/clarifications")
@@ -79,8 +86,11 @@ public class DonationVerificationController {
     @PostMapping("/admin/disputes/{id}/resolve")
     @PreAuthorize("@authz.hasRole(authentication, 'ADMIN')")
     @Operation(summary = "Resolve dispute", description = "Admin resolution of dispute (admin only)")
-    public ResponseEntity<Map<String, String>> resolveDispute(@PathVariable UUID id) {
-        // TODO: Implement admin dispute resolution
-        return ResponseEntity.ok(Map.of("message", "Dispute resolved (not yet implemented)"));
+    public ResponseEntity<RestApiResponse<DonationDto>> resolveDispute(
+            @PathVariable UUID id,
+            @RequestParam boolean approve,
+            @RequestParam(required = false) String note) {
+        DonationDto result = donationService.adminResolve(id, approve, note);
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, result));
     }
 }

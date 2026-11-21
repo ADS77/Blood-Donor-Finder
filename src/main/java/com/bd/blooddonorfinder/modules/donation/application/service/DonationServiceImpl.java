@@ -245,6 +245,43 @@ public class DonationServiceImpl implements DonationService {
         return toDto(requestId, request, donatedAt, null, null);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<DonationDto> getPendingCompletions(UUID requesterId, Integer size) {
+        int pageSize = size != null && size > 0 ? Math.min(size, MAX_PAGE_SIZE) : 30;
+        PageRequest page = PageRequest.of(0, pageSize);
+
+        var requests = bloodRequestRepository.search(
+                List.of(RequestStatus.PENDING_APPROVAL),
+                null,
+                null,
+                requesterId,
+                null,
+                page
+        );
+
+        return requests.stream()
+                .map(request -> toDto(
+                        request.getId(),
+                        request,
+                        request.getDonatedAt() != null ? request.getDonatedAt() : Instant.now(),
+                        null,
+                        null))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public DonationDto getCompletionDetail(UUID requesterId, UUID requestId) {
+        BloodRequest request = loadForRequester(requesterId, requestId);
+        if (request.getStatus() != RequestStatus.PENDING_APPROVAL) {
+            throw new AuthException(ErrorCode.INVALID_REQUEST,
+                    "Request is not pending approval");
+        }
+        Instant donatedAt = request.getDonatedAt() != null ? request.getDonatedAt() : Instant.now();
+        return toDto(requestId, request, donatedAt, null, null);
+    }
+
     /**
      * Shared tail of every system-side approval: donation_record, donor
      * counters, chat close, donor notification. Caller must have already
