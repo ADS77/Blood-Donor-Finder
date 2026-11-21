@@ -26,6 +26,8 @@ public class InvitationService {
     private final InvitationRepository invitationRepository;
     private final BloodRequestRepository requestRepository;
     private final UserRepository userRepository;
+    private final DonorQuestionRepository questionRepository;
+    private final RequestScheduleRepository scheduleRepository;
     private final GenericKafkaEventProducer eventProducer;
 
     @Transactional
@@ -140,6 +142,197 @@ public class InvitationService {
                 .stream()
                 .map(this::toDto)
                 .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public void withdrawInvitation(UUID requestId, UUID donorId, UUID requesterId) {
+        BloodRequest request = requestRepository.findById(requestId)
+                .orElseThrow(() -> new RuntimeException("Request not found"));
+
+        if (!request.getRequester().getId().equals(requesterId)) {
+            throw new RuntimeException("Access denied");
+        }
+
+        Invitation invitation = invitationRepository.findByRequestIdAndDonorIdAndStatus(
+                        requestId, donorId, InvitationStatus.PENDING)
+                .orElseThrow(() -> new RuntimeException("Invitation not found or already responded"));
+
+        invitation.withdraw();
+        invitationRepository.save(invitation);
+        log.info("Invitation withdrawn for request {} and donor {}", requestId, donorId);
+    }
+
+    @Transactional(readOnly = true)
+    public InvitationDto getInvitationDetail(UUID invitationId, UUID userId) {
+        Invitation invitation = invitationRepository.findById(invitationId)
+                .orElseThrow(() -> new RuntimeException("Invitation not found"));
+
+        // Check access - either donor or requester
+        if (!invitation.getDonor().getId().equals(userId) &&
+                !invitation.getRequester().getId().equals(userId)) {
+            throw new RuntimeException("Access denied");
+        }
+
+        return toDto(invitation);
+    }
+
+    @Transactional
+    public DonorQuestionDto askQuestion(UUID invitationId, UUID donorId, String questionText) {
+        Invitation invitation = invitationRepository.findById(invitationId)
+                .orElseThrow(() -> new RuntimeException("Invitation not found"));
+
+        if (!invitation.getDonor().getId().equals(donorId)) {
+            throw new RuntimeException("Access denied");
+        }
+
+        if (!invitation.isPending()) {
+            throw new RuntimeException("Can only ask questions on pending invitations");
+        }
+
+        DonorQuestion question = new DonorQuestion();
+        question.setInvitation(invitation);
+        question.setDonor(invitation.getDonor());
+        question.setRequester(invitation.getRequester());
+        question.setQuestion(questionText);
+
+        question = questionRepository.save(question);
+        log.info("Question asked for invitation {} by donor {}", invitationId, donorId);
+
+        return toQuestionDto(question);
+    }
+
+    @Transactional
+    public DonorQuestionDto answerQuestion(UUID questionId, UUID requesterId, String answerText) {
+        DonorQuestion question = questionRepository.findById(questionId)
+                .orElseThrow(() -> new RuntimeException("Question not found"));
+
+        if (!question.getRequester().getId().equals(requesterId)) {
+            throw new RuntimeException("Access denied");
+        }
+
+        if (question.isAnswered()) {
+            throw new RuntimeException("Question already answered");
+        }
+
+        question.answerQuestion(answerText);
+        question = questionRepository.save(question);
+        log.info("Question {} answered by requester {}", questionId, requesterId);
+
+        return toQuestionDto(question);
+    }
+
+    @Transactional
+    public ScheduleDto scheduleRequest(UUID requestId, UUID requesterId, ScheduleDto scheduleDto) {
+        BloodRequest request = requestRepository.findById(requestId)
+                .orElseThrow(() -> new RuntimeException("Request not found"));
+
+        if (!request.getRequester().getId().equals(requesterId)) {
+            throw new RuntimeException("Access denied");
+        }
+
+        if (request.getAcceptedDonor() == null) {
+            throw new RuntimeException("Request must have an accepted donor to schedule");
+        }
+
+        RequestSchedule schedule = scheduleRepository.findByRequestIdAndDonorId(
+                        requestId, request.getAcceptedDonor().getId())
+                .orElse(new RequestSchedule());
+
+        schedule.setRequest(request);
+        schedule.setDonor(request.getAcceptedDonor());
+        schedule.setRequester(request.getRequester());
+        schedule.setScheduledTime(scheduleDto.getScheduledTime());
+        schedule.setLocationName(scheduleDto.getLocationName());
+        schedule.setLocationAddress(scheduleDto.getLocationAddress());
+        schedule.setLocationLatitude(scheduleDto.getLocationLatitude());
+        schedule.setLocationLongitude(scheduleDto.getLocationLongitude());
+        schedule.setNotes(scheduleDto.getNotes());
+
+        schedule = scheduleRepository.save(schedule);
+        log.info("Schedule created/updated for request {} by requester {}", requestId, requesterId);
+
+        return toScheduleDto(schedule);
+    }
+
+    @Transactional
+    public void renotifyDonors(UUID requestId, UUID requesterId) {
+        // TODO: Implement rate limiting (1 renotification per 30 minutes)
+        BloodRequest request = requestRepository.findById(requestId)
+                .orElseThrow(() -> new RuntimeException("Request not found"));
+
+        if (!request.getRequester().getId().equals(requesterId)) {
+            throw new RuntimeException("Access denied");
+        }
+
+        // Get all pending invitations for this request
+        List<Invitation> pendingInvitations = invitationRepository.findByRequestIdAndStatus(
+                requestId, InvitationStatus.PENDING);
+
+        if (pendingInvitations.isEmpty()) {
+            log.info("No pending invitations to renotify for request {}", requestId);
+            return;
+        }
+
+        // Publish renotification event
+        try {
+            List<UUID> donorIds = pendingInvitations.stream()
+                    .map(inv -> inv.getDonor().getId())
+                    .collect(Collectors.toList());
+
+            InvitationSentEvent event = InvitationSentEvent.of(
+                    requestId,
+                    requesterId,
+                    request.getRequester().getFirstName() + " " + request.getRequester().getLastName(),
+                    donorIds,
+                    request.getBloodGroup().toString(),
+                    "Reminder: " + request.getMessage(),
+                    null
+            );
+            eventProducer.publishEvent(event);
+            log.info("Renotified {} donors for request {}", donorIds.size(), requestId);
+        } catch (Exception e) {
+            log.error("Failed to publish renotification event for requestId: {}", requestId, e);
+            throw new RuntimeException("Failed to send renotification");
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<BloodRequest> getNearbyRequests(UUID donorId, Double latitude, Double longitude, Double radiusKm) {
+        // TODO: Implement geospatial search with proper distance calculation
+        // For now, return all PENDING requests
+        // In production, this should use spatial queries or Elasticsearch
+        User donor = userRepository.findById(donorId)
+                .orElseThrow(() -> new RuntimeException("Donor not found"));
+
+        List<RequestStatus> statuses = List.of(RequestStatus.PENDING);
+        return requestRepository.search(statuses, donor.getBloodGroup(), null, null, null,
+                        org.springframework.data.domain.PageRequest.of(0, 20))
+                .getContent();
+    }
+
+    private ScheduleDto toScheduleDto(RequestSchedule schedule) {
+        return ScheduleDto.builder()
+                .id(schedule.getId())
+                .scheduledTime(schedule.getScheduledTime())
+                .locationName(schedule.getLocationName())
+                .locationAddress(schedule.getLocationAddress())
+                .locationLatitude(schedule.getLocationLatitude())
+                .locationLongitude(schedule.getLocationLongitude())
+                .notes(schedule.getNotes())
+                .isConfirmed(schedule.getIsConfirmed())
+                .build();
+    }
+
+    private DonorQuestionDto toQuestionDto(DonorQuestion question) {
+        return DonorQuestionDto.builder()
+                .id(question.getId())
+                .invitationId(question.getInvitation().getId())
+                .question(question.getQuestion())
+                .answer(question.getAnswer())
+                .askedAt(question.getAskedAt())
+                .answeredAt(question.getAnsweredAt())
+                .isAnswered(question.isAnswered())
+                .build();
     }
 
     private InvitationDto toDto(Invitation invitation) {

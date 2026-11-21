@@ -20,6 +20,8 @@ public interface InvitationRepository extends JpaRepository<Invitation, UUID> {
 
     Optional<Invitation> findByRequestIdAndDonorId(UUID requestId, UUID donorId);
 
+    Optional<Invitation> findByRequestIdAndDonorIdAndStatus(UUID requestId, UUID donorId, InvitationStatus status);
+
     boolean existsByRequestIdAndDonorId(UUID requestId, UUID donorId);
 
     @Query("SELECT i FROM Invitation i WHERE i.donor.id = :donorId AND i.status IN :statuses ORDER BY i.invitedAt DESC")

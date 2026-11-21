@@ -2,6 +2,7 @@ package com.bd.blooddonorfinder.modules.request.adapter.in.web;
 
 import com.bd.blooddonorfinder.modules.request.application.dto.*;
 import com.bd.blooddonorfinder.modules.request.application.service.InvitationService;
+import com.bd.blooddonorfinder.modules.request.domain.model.BloodRequest;
 import com.bd.blooddonorfinder.payload.response.RestApiResponse;
 import com.bd.blooddonorfinder.shared.security.UserPrincipal;
 import com.bd.blooddonorfinder.shared.utils.Utils;
@@ -42,25 +43,29 @@ public class InvitationController {
     @Operation(summary = "Withdraw invitation", description = "Withdraw an invitation")
     public ResponseEntity<Map<String, String>> withdrawInvitation(
             @PathVariable UUID requestId,
-            @PathVariable UUID donorId) {
-        // TODO: Implement withdrawal logic
-        return ResponseEntity.ok(Map.of("message", "Invitation withdrawn (not yet implemented)"));
+            @PathVariable UUID donorId,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        invitationService.withdrawInvitation(requestId, donorId, principal.getId());
+        return ResponseEntity.ok(Map.of("message", "Invitation withdrawn successfully"));
     }
 
     @PostMapping("/requests/{requestId}/renotify")
     @Operation(summary = "Resend alerts", description = "Resend notifications (1 per 30 min)")
-    public ResponseEntity<Map<String, String>> renotifyDonors(@PathVariable UUID requestId) {
-        // TODO: Implement renotification with rate limiting
-        return ResponseEntity.ok(Map.of("message", "Renotification sent (not yet implemented)"));
+    public ResponseEntity<Map<String, String>> renotifyDonors(
+            @PathVariable UUID requestId,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        invitationService.renotifyDonors(requestId, principal.getId());
+        return ResponseEntity.ok(Map.of("message", "Renotification sent successfully"));
     }
 
     @PostMapping("/requests/{requestId}/schedule")
     @Operation(summary = "Schedule donation", description = "Schedule time and location")
     public ResponseEntity<RestApiResponse<ScheduleDto>> scheduleRequest(
             @PathVariable UUID requestId,
+            @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody ScheduleDto request) {
-        // TODO: Implement scheduling logic
-        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, request));
+        ScheduleDto schedule = invitationService.scheduleRequest(requestId, principal.getId(), request);
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, schedule));
     }
 
     @GetMapping("/invitations/incoming")
@@ -73,9 +78,11 @@ public class InvitationController {
 
     @GetMapping("/invitations/{id}")
     @Operation(summary = "Invitation detail", description = "Get invitation details")
-    public ResponseEntity<Map<String, String>> getInvitation(@PathVariable UUID id) {
-        // TODO: Implement get invitation detail
-        return ResponseEntity.ok(Map.of("message", "Invitation detail (not yet implemented)"));
+    public ResponseEntity<RestApiResponse<InvitationDto>> getInvitation(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        InvitationDto invitation = invitationService.getInvitationDetail(id, principal.getId());
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, invitation));
     }
 
     @PostMapping("/invitations/{id}/accept")
@@ -99,22 +106,49 @@ public class InvitationController {
 
     @PostMapping("/invitations/{id}/question")
     @Operation(summary = "Ask question", description = "Ask question before accepting")
-    public ResponseEntity<Map<String, String>> askQuestion(@PathVariable UUID id) {
-        // TODO: Implement question asking
-        return ResponseEntity.ok(Map.of("message", "Question asked (not yet implemented)"));
+    public ResponseEntity<RestApiResponse<DonorQuestionDto>> askQuestion(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestBody Map<String, String> body) {
+        String question = body.get("question");
+        DonorQuestionDto result = invitationService.askQuestion(id, principal.getId(), question);
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, result));
     }
 
-    @PostMapping("/invitations/{id}/question/reply")
+    @PostMapping("/questions/{id}/reply")
     @Operation(summary = "Answer question", description = "Requester answers donor question")
-    public ResponseEntity<Map<String, String>> answerQuestion(@PathVariable UUID id) {
-        // TODO: Implement answer logic
-        return ResponseEntity.ok(Map.of("message", "Question answered (not yet implemented)"));
+    public ResponseEntity<RestApiResponse<DonorQuestionDto>> answerQuestion(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestBody Map<String, String> body) {
+        String answer = body.get("answer");
+        DonorQuestionDto result = invitationService.answerQuestion(id, principal.getId(), answer);
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, result));
     }
 
     @GetMapping("/requests/nearby")
     @Operation(summary = "Nearby requests", description = "Open public requests near donor")
-    public ResponseEntity<Map<String, String>> getNearbyRequests() {
-        // TODO: Implement nearby requests search
-        return ResponseEntity.ok(Map.of("message", "Nearby requests (not yet implemented)"));
+    public ResponseEntity<RestApiResponse<List<Map<String, Object>>>> getNearbyRequests(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestParam(required = false) Double latitude,
+            @RequestParam(required = false) Double longitude,
+            @RequestParam(required = false, defaultValue = "10.0") Double radiusKm) {
+        List<BloodRequest> requests = invitationService.getNearbyRequests(
+                principal.getId(), latitude, longitude, radiusKm);
+        List<Map<String, Object>> dtos = requests.stream()
+                .map(this::toDto)
+                .collect(java.util.stream.Collectors.toList());
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, dtos));
+    }
+
+    private Map<String, Object> toDto(BloodRequest request) {
+        return Map.of(
+                "id", request.getId(),
+                "bloodGroup", request.getBloodGroup().name(),
+                "urgency", request.getUrgency().name(),
+                "status", request.getStatus().name(),
+                "message", request.getMessage() != null ? request.getMessage() : "",
+                "requiredQuantity", request.getRequiredQuantity() != null ? request.getRequiredQuantity() : 1
+        );
     }
 }
