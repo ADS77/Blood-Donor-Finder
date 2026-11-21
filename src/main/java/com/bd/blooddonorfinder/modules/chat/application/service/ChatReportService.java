@@ -1,13 +1,15 @@
 package com.bd.blooddonorfinder.modules.chat.application.service;
 
 import com.bd.blooddonorfinder.modules.chat.application.dto.ChatReportRequest;
-import com.bd.blooddonorfinder.modules.chat.domain.model.Chat;
+import com.bd.blooddonorfinder.modules.chat.domain.model.chat.Chat;
 import com.bd.blooddonorfinder.modules.chat.domain.model.ChatReport;
 import com.bd.blooddonorfinder.modules.chat.domain.model.ReportReason;
 import com.bd.blooddonorfinder.modules.chat.domain.repository.ChatReportRepository;
 import com.bd.blooddonorfinder.modules.chat.domain.repository.ChatRepository;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
+import com.bd.blooddonorfinder.shared.messaging.producer.GenericKafkaEventProducer;
+import com.bd.blooddonorfinder.shared.messaging.model.events.ChatReportedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -23,6 +25,7 @@ public class ChatReportService {
     private final ChatReportRepository reportRepository;
     private final ChatRepository chatRepository;
     private final UserRepository userRepository;
+    private final GenericKafkaEventProducer eventProducer;
 
     @Transactional
     public void reportChat(UUID chatId, UUID reporterId, UUID reportedUserId, ChatReportRequest request) {
@@ -48,5 +51,22 @@ public class ChatReportService {
 
         reportRepository.save(report);
         log.info("Chat {} reported by user {}", chatId, reporterId);
+
+        // Publish ChatReportedEvent
+        try {
+            ChatReportedEvent event = ChatReportedEvent.of(
+                    report.getId(),
+                    chatId,
+                    reporterId,
+                    reporter.getFirstName() + " " + reporter.getLastName(),
+                    reportedUserId,
+                    reportedUser.getFirstName() + " " + reportedUser.getLastName(),
+                    request.getReason(),
+                    request.getDescription()
+            );
+            eventProducer.publishEvent(event);
+        } catch (Exception e) {
+            log.error("Failed to publish ChatReportedEvent for chatId: {}", chatId, e);
+        }
     }
 }

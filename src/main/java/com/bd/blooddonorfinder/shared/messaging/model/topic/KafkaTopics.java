@@ -19,7 +19,19 @@ public enum KafkaTopics {
     SESSION_REVOKED("auth.session.revoked", SessionRevokedEvent.class),
     USER_BLOCKED("user.blocked", UserBlockedEvent.class),
     DATA_EXPORT_REQUESTED("user.data-export.requested", DataExportRequestedEvent.class),
-    SELF_REPORTED_DONATION_ADDED("donation.self-reported.added", SelfReportedDonationAddedEvent.class);
+    SELF_REPORTED_DONATION_ADDED("donation.self-reported.added", SelfReportedDonationAddedEvent.class),
+
+    // Phase 4: Invitations + Chat Sharing events
+    INVITATION_SENT("request.invitation.sent", InvitationSentEvent.class),
+    INVITATION_ACCEPTED("request.invitation.accepted", InvitationAcceptedEvent.class),
+    INVITATION_DECLINED("request.invitation.declined", InvitationDeclinedEvent.class),
+    DONOR_QUESTION_ASKED("request.donor-question.asked", DonorQuestionAskedEvent.class),
+    DONOR_QUESTION_ANSWERED("request.donor-question.answered", DonorQuestionAnsweredEvent.class),
+    REQUEST_SCHEDULED("request.scheduled", RequestScheduledEvent.class),
+    LOCATION_SHARED("chat.location.shared", LocationSharedEvent.class),
+    LIVE_LOCATION_UPDATED("chat.live-location.updated", LiveLocationUpdatedEvent.class),
+    CONTACT_SHARED("chat.contact.shared", ContactSharedEvent.class),
+    CHAT_REPORTED("chat.reported", ChatReportedEvent.class);
 
     private final String topicName;
     private final Class<? extends BaseEvent> eventClass;

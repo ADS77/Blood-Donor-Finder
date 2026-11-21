@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.chat.domain.model;
 
+import com.bd.blooddonorfinder.modules.chat.domain.model.chat.Chat;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
