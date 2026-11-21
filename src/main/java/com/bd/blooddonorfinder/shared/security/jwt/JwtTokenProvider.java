@@ -109,6 +109,11 @@ public class JwtTokenProvider {
         return claims.getId();
     }
 
+    public String getJtiFromToken(String token) throws InvalidJwtTokenException {
+        Claims claims = parseAndValidateClaims(token);
+        return getTokenId(claims);
+    }
+
     @SuppressWarnings("unchecked")
     public List<String> getRoles(Claims claims) {
         List<String> roles = claims.get(SecurityConstants.CLAIM_ROLES, List.class);

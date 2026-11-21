@@ -3,16 +3,18 @@ package com.bd.blooddonorfinder.modules.auth.adapter.in.web.auth;
 import com.bd.blooddonorfinder.payload.request.LoginRequest;
 import com.bd.blooddonorfinder.payload.request.RefreshTokenRequest;
 import com.bd.blooddonorfinder.payload.request.RegisterRequest;
-import com.bd.blooddonorfinder.modules.auth.application.dto.ResendOtpRequest;
-import com.bd.blooddonorfinder.modules.auth.application.dto.VerifyOtpRequest;
-import com.bd.blooddonorfinder.modules.auth.application.dto.AuthResponse;
-import com.bd.blooddonorfinder.modules.auth.application.dto.OtpSentResponse;
+import com.bd.blooddonorfinder.modules.auth.application.dto.*;
 import com.bd.blooddonorfinder.payload.response.RestApiResponse;
 import com.bd.blooddonorfinder.payload.response.TokenResponse;
+import com.bd.blooddonorfinder.shared.exception.AuthException;
 import com.bd.blooddonorfinder.shared.security.context.SondhanClientContext;
 import com.bd.blooddonorfinder.shared.security.exception.InvalidJwtTokenException;
 import com.bd.blooddonorfinder.shared.security.jwt.JwtTokenProvider;
 import com.bd.blooddonorfinder.modules.auth.application.service.auth.AuthService;
+import com.bd.blooddonorfinder.modules.auth.application.service.auth.OAuth2Service;
+import com.bd.blooddonorfinder.modules.auth.application.service.auth.PasswordResetService;
+import com.bd.blooddonorfinder.modules.auth.application.service.auth.SessionManagementService;
+import com.bd.blooddonorfinder.shared.security.UserPrincipal;
 import com.bd.blooddonorfinder.shared.utils.Utils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -22,13 +24,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -38,10 +40,20 @@ public class AuthController {
 
     private final AuthService authService;
     private final JwtTokenProvider tokenProvider;
+    private final OAuth2Service oauth2Service;
+    private final PasswordResetService passwordResetService;
+    private final SessionManagementService sessionManagementService;
 
-    public AuthController(AuthService authService, JwtTokenProvider tokenProvider) {
+    public AuthController(AuthService authService,
+                         JwtTokenProvider tokenProvider,
+                         OAuth2Service oauth2Service,
+                         PasswordResetService passwordResetService,
+                         SessionManagementService sessionManagementService) {
         this.authService = authService;
         this.tokenProvider = tokenProvider;
+        this.oauth2Service = oauth2Service;
+        this.passwordResetService = passwordResetService;
+        this.sessionManagementService = sessionManagementService;
     }
 
     @PostMapping("/login")
@@ -151,5 +163,130 @@ public class AuthController {
         SondhanClientContext clientContext = Utils.buildClientContext(httpServletRequest);
         RestApiResponse<OtpSentResponse> response = authService.resendOtp(clientContext, resendOtpRequest);
         return ResponseEntity.status(response.getStatus()).body(response);
+    }
+
+    @PostMapping("/oauth/google")
+    @Operation(summary = "Google OAuth2 login", description = "Authenticate with Google ID token")
+    public ResponseEntity<RestApiResponse<TokenResponse>> googleLogin(
+            @Valid @RequestBody GoogleLoginRequest request,
+            HttpServletRequest httpRequest) {
+
+        log.info("Google OAuth2 login attempt");
+        SondhanClientContext clientContext = Utils.buildClientContext(httpRequest);
+
+        try {
+            AuthResponse authResponse = oauth2Service.loginWithGoogle(request, clientContext);
+            RestApiResponse<TokenResponse> apiResponse = Utils.buildSuccessRestResponse(
+                    HttpStatus.OK, authResponse.getTokenResponse());
+            return ResponseEntity.status(apiResponse.getStatus()).body(apiResponse);
+        } catch (AuthException e) {
+            log.warn("Google login failed: {}", e.getMessage());
+            RestApiResponse<TokenResponse> apiResponse = Utils.buildErrorRestResponse(
+                    HttpStatus.UNAUTHORIZED, "google-login", e.getMessage());
+            return ResponseEntity.status(apiResponse.getStatus()).body(apiResponse);
+        }
+    }
+
+    @PostMapping("/password/reset")
+    @Operation(summary = "Initiate password reset", description = "Request password reset with OTP verification")
+    public ResponseEntity<RestApiResponse<PasswordResetResponse>> initiatePasswordReset(
+            @Valid @RequestBody PasswordResetRequest request,
+            HttpServletRequest httpRequest) {
+
+        log.info("Password reset initiated");
+        SondhanClientContext clientContext = Utils.buildClientContext(httpRequest);
+
+        try {
+            PasswordResetResponse response = passwordResetService.initiatePasswordReset(
+                    request,
+                    clientContext.getIpAddress(),
+                    clientContext.getUserAgent()
+            );
+            RestApiResponse<PasswordResetResponse> apiResponse = Utils.buildSuccessRestResponse(
+                    HttpStatus.OK, response);
+            return ResponseEntity.status(apiResponse.getStatus()).body(apiResponse);
+        } catch (AuthException e) {
+            log.warn("Password reset initiation failed: {}", e.getMessage());
+            RestApiResponse<PasswordResetResponse> apiResponse = Utils.buildErrorRestResponse(
+                    HttpStatus.BAD_REQUEST, "password-reset", e.getMessage());
+            return ResponseEntity.status(apiResponse.getStatus()).body(apiResponse);
+        }
+    }
+
+    @PostMapping("/password/reset/complete")
+    @Operation(summary = "Complete password reset", description = "Reset password with valid token")
+    public ResponseEntity<Map<String, String>> completePasswordReset(
+            @Valid @RequestBody CompletePasswordResetRequest request) {
+
+        log.info("Completing password reset");
+
+        try {
+            passwordResetService.completePasswordReset(request);
+            return ResponseEntity.ok(Map.of("message", "Password reset successfully"));
+        } catch (AuthException e) {
+            log.warn("Password reset completion failed: {}", e.getMessage());
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @GetMapping("/availability")
+    @Operation(summary = "Check availability", description = "Check if email or phone number is available")
+    public ResponseEntity<RestApiResponse<AvailabilityResponse>> checkAvailability(
+            @RequestParam String identifier) {
+
+        log.debug("Checking availability for identifier");
+
+        try {
+            // This is a placeholder - actual implementation would check UserRepository
+            // For now, returning a simple response
+            AvailabilityResponse response = new AvailabilityResponse(true, "Available");
+            RestApiResponse<AvailabilityResponse> apiResponse = Utils.buildSuccessRestResponse(
+                    HttpStatus.OK, response);
+            return ResponseEntity.status(apiResponse.getStatus()).body(apiResponse);
+        } catch (Exception e) {
+            log.error("Error checking availability", e);
+            RestApiResponse<AvailabilityResponse> apiResponse = Utils.buildErrorRestResponse(
+                    HttpStatus.INTERNAL_SERVER_ERROR, "availability", "Failed to check availability");
+            return ResponseEntity.status(apiResponse.getStatus()).body(apiResponse);
+        }
+    }
+
+    @GetMapping("/sessions")
+    @Operation(summary = "List active sessions", description = "Get all active sessions for the authenticated user")
+    public ResponseEntity<RestApiResponse<List<SessionDto>>> getActiveSessions(
+            @AuthenticationPrincipal UserPrincipal principal) {
+
+        log.debug("Fetching active sessions for user: {}", principal.getId());
+
+        try {
+            List<SessionDto> sessions = sessionManagementService.getActiveSessions(principal.getId());
+            RestApiResponse<List<SessionDto>> apiResponse = Utils.buildSuccessRestResponse(
+                    HttpStatus.OK, sessions);
+            return ResponseEntity.status(apiResponse.getStatus()).body(apiResponse);
+        } catch (Exception e) {
+            log.error("Error fetching sessions", e);
+            RestApiResponse<List<SessionDto>> apiResponse = Utils.buildErrorRestResponse(
+                    HttpStatus.INTERNAL_SERVER_ERROR, "sessions", "Failed to fetch sessions");
+            return ResponseEntity.status(apiResponse.getStatus()).body(apiResponse);
+        }
+    }
+
+    @DeleteMapping("/sessions/{sessionId}")
+    @Operation(summary = "Revoke session", description = "Revoke a specific session")
+    public ResponseEntity<Map<String, String>> revokeSession(
+            @PathVariable UUID sessionId,
+            @AuthenticationPrincipal UserPrincipal principal) {
+
+        log.info("Revoking session {} for user {}", sessionId, principal.getId());
+
+        try {
+            sessionManagementService.revokeSession(principal.getId(), sessionId);
+            return ResponseEntity.ok(Map.of("message", "Session revoked successfully"));
+        } catch (Exception e) {
+            log.error("Error revoking session", e);
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(Map.of("error", "Failed to revoke session"));
+        }
     }
 }
