@@ -8,6 +8,7 @@ import com.bd.blooddonorfinder.modules.donation.application.service.SelfReported
 import com.bd.blooddonorfinder.modules.user.application.dto.*;
 import com.bd.blooddonorfinder.modules.user.application.service.BlockService;
 import com.bd.blooddonorfinder.modules.user.application.service.DataExportService;
+import com.bd.blooddonorfinder.modules.user.application.service.PrivacyService;
 import com.bd.blooddonorfinder.payload.request.LocationUpdateRequest;
 import com.bd.blooddonorfinder.payload.response.LocationUpdateResponse;
 import com.bd.blooddonorfinder.payload.response.RestApiResponse;
@@ -42,17 +43,20 @@ public class UserController {
     private final BlockService blockService;
     private final DataExportService dataExportService;
     private final SelfReportedDonationService selfReportedDonationService;
+    private final PrivacyService privacyService;
 
     public UserController(UserService userService,
                           LocationIngestService locationIngestService,
                           BlockService blockService,
                           DataExportService dataExportService,
-                          SelfReportedDonationService selfReportedDonationService) {
+                          SelfReportedDonationService selfReportedDonationService,
+                          PrivacyService privacyService) {
         this.userService = userService;
         this.locationIngestService = locationIngestService;
         this.blockService = blockService;
         this.dataExportService = dataExportService;
         this.selfReportedDonationService = selfReportedDonationService;
+        this.privacyService = privacyService;
     }
 
     /**
@@ -204,17 +208,7 @@ public class UserController {
     @Operation(summary = "Get privacy settings", description = "Get current privacy settings")
     public ResponseEntity<RestApiResponse<PrivacySettingsDto>> getPrivacySettings(
             @AuthenticationPrincipal UserPrincipal principal) {
-        // TODO: Implement privacy settings retrieval
-        PrivacySettingsDto settings = PrivacySettingsDto.builder()
-                .showPhoneNumber(true)
-                .showEmail(false)
-                .showLastDonation(true)
-                .showLocation(true)
-                .allowSearchByPhone(true)
-                .allowSearchByEmail(true)
-                .receiveNotifications(true)
-                .allowChatRequests(true)
-                .build();
+        PrivacySettingsDto settings = privacyService.getSettings(principal.getId());
         return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, settings));
     }
 
@@ -224,8 +218,8 @@ public class UserController {
     public ResponseEntity<RestApiResponse<PrivacySettingsDto>> updatePrivacySettings(
             @Valid @RequestBody PrivacySettingsDto settings,
             @AuthenticationPrincipal UserPrincipal principal) {
-        // TODO: Implement privacy settings update
-        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, settings));
+        PrivacySettingsDto updatedSettings = privacyService.updateSettings(principal.getId(), settings);
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, updatedSettings));
     }
 
     @PreAuthorize("@authz.isAuthenticated(authentication)")

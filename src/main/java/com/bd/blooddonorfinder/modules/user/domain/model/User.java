@@ -12,6 +12,8 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -102,6 +104,10 @@ public class User {
 
     @Embedded
     private GeoLocation geoLocation;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "privacy_settings", columnDefinition = "jsonb")
+    private Map<String, Object> privacySettings;
 
     @JsonFormat(pattern="yyyy-MM-dd'T'HH:mm:ss")
     @Column(name = "created_at")
