@@ -5,6 +5,8 @@ import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.modules.user.domain.model.UserBlock;
 import com.bd.blooddonorfinder.modules.user.domain.repository.UserBlockRepository;
 import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
+import com.bd.blooddonorfinder.shared.messaging.producer.GenericKafkaEventProducer;
+import com.bd.blooddonorfinder.shared.messaging.model.events.UserBlockedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -21,6 +23,7 @@ public class BlockService {
 
     private final UserBlockRepository blockRepository;
     private final UserRepository userRepository;
+    private final GenericKafkaEventProducer eventProducer;
 
     @Transactional
     public void blockUser(UUID blockerUserId, UUID blockedUserId, String reason) {
@@ -41,6 +44,15 @@ public class BlockService {
         blockRepository.save(userBlock);
 
         log.info("User {} blocked user {}", blockerUserId, blockedUserId);
+
+        // Publish user blocked event
+        try {
+            UserBlockedEvent event = UserBlockedEvent.of(blockerUserId, blockedUserId, reason);
+            eventProducer.publishEvent(event);
+        } catch (Exception e) {
+            log.error("Failed to publish UserBlockedEvent for blockerUserId: {}, blockedUserId: {}",
+                    blockerUserId, blockedUserId, e);
+        }
     }
 
     @Transactional

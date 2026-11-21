@@ -5,6 +5,8 @@ import com.bd.blooddonorfinder.modules.donation.domain.model.SelfReportedDonatio
 import com.bd.blooddonorfinder.modules.donation.domain.repository.SelfReportedDonationRepository;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
+import com.bd.blooddonorfinder.shared.messaging.producer.GenericKafkaEventProducer;
+import com.bd.blooddonorfinder.shared.messaging.model.events.SelfReportedDonationAddedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -21,6 +23,7 @@ public class SelfReportedDonationService {
 
     private final SelfReportedDonationRepository donationRepository;
     private final UserRepository userRepository;
+    private final GenericKafkaEventProducer eventProducer;
 
     @Transactional
     public SelfReportedDonationDto addDonation(UUID userId, SelfReportedDonationDto dto) {
@@ -39,6 +42,22 @@ public class SelfReportedDonationService {
         SelfReportedDonation saved = donationRepository.save(donation);
 
         log.info("Self-reported donation added by user {}", userId);
+
+        // Publish self-reported donation added event
+        try {
+            SelfReportedDonationAddedEvent event = SelfReportedDonationAddedEvent.of(
+                    userId,
+                    saved.getId(),
+                    saved.getDonationDate(),
+                    saved.getLocation(),
+                    saved.getHospitalName(),
+                    saved.getBloodGroup(),
+                    saved.getUnits()
+            );
+            eventProducer.publishEvent(event);
+        } catch (Exception e) {
+            log.error("Failed to publish SelfReportedDonationAddedEvent for userId: {}", userId, e);
+        }
 
         return toDto(saved);
     }

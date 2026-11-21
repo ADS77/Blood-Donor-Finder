@@ -5,6 +5,8 @@ import com.bd.blooddonorfinder.modules.user.domain.model.DataExportRequest;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.modules.user.domain.repository.DataExportRequestRepository;
 import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
+import com.bd.blooddonorfinder.shared.messaging.producer.GenericKafkaEventProducer;
+import com.bd.blooddonorfinder.shared.messaging.model.events.DataExportRequestedEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -21,6 +23,7 @@ public class DataExportService {
 
     private final DataExportRequestRepository exportRequestRepository;
     private final UserRepository userRepository;
+    private final GenericKafkaEventProducer eventProducer;
 
     @Transactional
     public DataExportRequestDto requestDataExport(UUID userId, String ipAddress) {
@@ -41,7 +44,18 @@ public class DataExportService {
 
         log.info("Data export requested by user {}", userId);
 
-        // TODO: Trigger async job to generate export
+        // Publish data export requested event (triggers async job)
+        try {
+            DataExportRequestedEvent event = DataExportRequestedEvent.of(
+                    userId,
+                    saved.getId(),
+                    ipAddress
+            );
+            eventProducer.publishEvent(event);
+        } catch (Exception e) {
+            log.error("Failed to publish DataExportRequestedEvent for userId: {}", userId, e);
+        }
+
         return toDto(saved);
     }
 
