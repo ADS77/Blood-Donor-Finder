@@ -1,0 +1,32 @@
+{
+  "description": "Create blood_requests index with geo_point mapping for nearby request geo-search",
+  "index": "blood_requests",
+  "action": "create_index",
+  "body": {
+    "settings": {
+      "number_of_shards": 2,
+      "number_of_replicas": 1,
+      "routing.allocation.include._tier_preference": "data_content",
+      "index": {
+        "refresh_interval": "1s",
+        "max_result_window": 100
+      }
+    },
+    "mappings": {
+      "properties": {
+        "id":                { "type": "keyword" },
+        "bloodGroup":        { "type": "keyword" },
+        "status":            { "type": "keyword" },
+        "urgency":           { "type": "keyword" },
+        "requesterId":       { "type": "keyword" },
+        "requesterName":     { "type": "text" },
+        "message":           { "type": "text" },
+        "requiredQuantity":  { "type": "integer" },
+        "location":          { "type": "geo_point" },
+        "createdAt":         { "type": "date" },
+        "expiresAt":         { "type": "date" },
+        "indexedAt":         { "type": "long" }
+      }
+    }
+  }
+}

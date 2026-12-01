@@ -2,7 +2,7 @@ package com.bd.blooddonorfinder.modules.request.adapter.in.web;
 
 import com.bd.blooddonorfinder.modules.request.application.dto.*;
 import com.bd.blooddonorfinder.modules.request.application.service.InvitationService;
-import com.bd.blooddonorfinder.modules.request.domain.model.BloodRequest;
+import com.bd.blooddonorfinder.modules.request.domain.model.es.BloodRequestSearchDocument;
 import com.bd.blooddonorfinder.payload.response.RestApiResponse;
 import com.bd.blooddonorfinder.shared.security.UserPrincipal;
 import com.bd.blooddonorfinder.shared.utils.Utils;
@@ -128,27 +128,32 @@ public class InvitationController {
 
     @GetMapping("/requests/nearby")
     @Operation(summary = "Nearby requests", description = "Open public requests near donor")
-    public ResponseEntity<RestApiResponse<List<Map<String, Object>>>> getNearbyRequests(
+    public ResponseEntity<RestApiResponse<List<NearbyRequestDto>>> getNearbyRequests(
             @AuthenticationPrincipal UserPrincipal principal,
             @RequestParam(required = false) Double latitude,
             @RequestParam(required = false) Double longitude,
             @RequestParam(required = false, defaultValue = "10.0") Double radiusKm) {
-        List<BloodRequest> requests = invitationService.getNearbyRequests(
+        List<BloodRequestSearchDocument> requests = invitationService.getNearbyRequests(
                 principal.getId(), latitude, longitude, radiusKm);
-        List<Map<String, Object>> dtos = requests.stream()
-                .map(this::toDto)
+        List<NearbyRequestDto> dtos = requests.stream()
+                .map(this::toNearbyDto)
                 .collect(java.util.stream.Collectors.toList());
         return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, dtos));
     }
 
-    private Map<String, Object> toDto(BloodRequest request) {
-        return Map.of(
-                "id", request.getId(),
-                "bloodGroup", request.getBloodGroup().name(),
-                "urgency", request.getUrgency().name(),
-                "status", request.getStatus().name(),
-                "message", request.getMessage() != null ? request.getMessage() : "",
-                "requiredQuantity", request.getRequiredQuantity() != null ? request.getRequiredQuantity() : 1
-        );
+    private NearbyRequestDto toNearbyDto(BloodRequestSearchDocument doc) {
+        return NearbyRequestDto.builder()
+                .id(doc.getId())
+                .bloodGroup(doc.getBloodGroup())
+                .urgency(doc.getUrgency())
+                .status(doc.getStatus())
+                .message(doc.getMessage() != null ? doc.getMessage() : "")
+                .requiredQuantity(doc.getRequiredQuantity() != null ? doc.getRequiredQuantity() : 1)
+                .requesterName(doc.getRequesterName())
+                .city(doc.getLocation() != null ? doc.getLocation().getCity() : null)
+                .district(doc.getLocation() != null ? doc.getLocation().getDistrict() : null)
+                .createdAt(doc.getCreatedAt())
+                .expiresAt(doc.getExpiresAt())
+                .build();
     }
 }

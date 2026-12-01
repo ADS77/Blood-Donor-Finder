@@ -17,6 +17,8 @@ import com.bd.blooddonorfinder.payload.response.PageResponse;
 import com.bd.blooddonorfinder.payload.response.RestApiResponse;
 import com.bd.blooddonorfinder.modules.request.domain.repository.BloodRequestRepository;
 import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
+import com.bd.blooddonorfinder.modules.request.domain.model.es.BloodRequestSearchDocument;
+import com.bd.blooddonorfinder.modules.request.domain.repository.es.BloodRequestSearchRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
@@ -41,6 +43,7 @@ public class BloodRequestServiceImpl implements BloodRequestService {
     private final BloodRequestRepository bloodRequestRepository;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
+    private final BloodRequestSearchRepository bloodRequestSearchRepository;
 
     @Value("${app.request.ttl-hours.routine:72}")
     private long routineTtlHours;
@@ -59,10 +62,12 @@ public class BloodRequestServiceImpl implements BloodRequestService {
 
     public BloodRequestServiceImpl(BloodRequestRepository bloodRequestRepository,
                                    UserRepository userRepository,
-                                   NotificationService notificationService) {
+                                   NotificationService notificationService,
+                                   BloodRequestSearchRepository bloodRequestSearchRepository) {
         this.bloodRequestRepository = bloodRequestRepository;
         this.userRepository = userRepository;
         this.notificationService = notificationService;
+        this.bloodRequestSearchRepository = bloodRequestSearchRepository;
     }
 
     @Override
@@ -101,6 +106,15 @@ public class BloodRequestServiceImpl implements BloodRequestService {
         BloodRequest saved = bloodRequestRepository.save(bloodRequest);
         log.debug("Blood request {} created by userId={}, urgency={}, expiresAt={}",
                 saved.getId(), requesterId, urgency, saved.getExpiresAt());
+
+        // Index to Elasticsearch for geo-search (async, best-effort)
+        try {
+            BloodRequestSearchDocument esDoc = BloodRequestSearchDocument.from(saved);
+            bloodRequestSearchRepository.index(esDoc);
+            log.debug("Indexed blood request {} to Elasticsearch", saved.getId());
+        } catch (Exception e) {
+            log.warn("Failed to index blood request {} to Elasticsearch: {}", saved.getId(), e.getMessage());
+        }
 
         return RestApiResponse.success(BloodRequestViewDto.from(saved), "Blood Request Created");
     }
@@ -194,6 +208,13 @@ public class BloodRequestServiceImpl implements BloodRequestService {
         request.setStatus(RequestStatus.CANCELLED);
         log.info("Request {} cancelled by requester {}", requestId, requesterId);
 
+        // Update ES index (best-effort)
+        try {
+            bloodRequestSearchRepository.updateStatus(requestId.toString(), RequestStatus.CANCELLED.name());
+        } catch (Exception e) {
+            log.warn("Failed to update ES status for cancelled request {}: {}", requestId, e.getMessage());
+        }
+
         return RestApiResponse.success(BloodRequestViewDto.from(request), "Request cancelled");
     }
 
@@ -232,6 +253,13 @@ public class BloodRequestServiceImpl implements BloodRequestService {
         request.setStatus(RequestStatus.ACCEPTED);
         request.setAcceptedDonor(donor);
         request.setAcceptedAt(acceptedAt);
+
+        // Update ES index (best-effort)
+        try {
+            bloodRequestSearchRepository.updateStatus(requestId.toString(), RequestStatus.ACCEPTED.name());
+        } catch (Exception e) {
+            log.warn("Failed to update ES status for accepted request {}: {}", requestId, e.getMessage());
+        }
 
         notificationService.notify(request.getRequester().getId(), NotificationType.REQUEST_ACCEPTED,
                 requestId, Map.of(

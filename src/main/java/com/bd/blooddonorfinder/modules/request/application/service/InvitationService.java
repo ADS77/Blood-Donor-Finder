@@ -2,7 +2,9 @@ package com.bd.blooddonorfinder.modules.request.application.service;
 
 import com.bd.blooddonorfinder.modules.request.application.dto.*;
 import com.bd.blooddonorfinder.modules.request.domain.model.*;
+import com.bd.blooddonorfinder.modules.request.domain.model.es.BloodRequestSearchDocument;
 import com.bd.blooddonorfinder.modules.request.domain.repository.*;
+import com.bd.blooddonorfinder.modules.request.domain.repository.es.BloodRequestSearchRepository;
 import com.bd.blooddonorfinder.modules.trust.application.dto.RateLimitStatusDto;
 import com.bd.blooddonorfinder.modules.trust.application.service.RateLimitService;
 import com.bd.blooddonorfinder.modules.trust.domain.model.RateLimitAction;
@@ -13,6 +15,7 @@ import com.bd.blooddonorfinder.shared.messaging.producer.GenericKafkaEventProduc
 import com.bd.blooddonorfinder.shared.messaging.model.events.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,6 +37,10 @@ public class InvitationService {
     private final RequestScheduleRepository scheduleRepository;
     private final GenericKafkaEventProducer eventProducer;
     private final RateLimitService rateLimitService;
+    private final BloodRequestSearchRepository bloodRequestSearchRepository;
+
+    @Value("${default.geo.search.radius:30}")
+    private double defaultSearchRadiusKm;
 
     @Transactional
     public List<InvitationDto> sendInvitations(UUID requestId, UUID requesterId, SendInvitationRequest request) {
@@ -318,17 +325,38 @@ public class InvitationService {
     }
 
     @Transactional(readOnly = true)
-    public List<BloodRequest> getNearbyRequests(UUID donorId, Double latitude, Double longitude, Double radiusKm) {
-        // TODO: Implement geospatial search with proper distance calculation
-        // For now, return all PENDING requests
-        // In production, this should use spatial queries or Elasticsearch
+    public List<BloodRequestSearchDocument> getNearbyRequests(UUID donorId, Double latitude, Double longitude, Double radiusKm) {
         User donor = userRepository.findById(donorId)
                 .orElseThrow(() -> new RuntimeException("Donor not found"));
 
-        List<RequestStatus> statuses = List.of(RequestStatus.PENDING);
-        return requestRepository.search(statuses, donor.getBloodGroup(), null, null, null,
-                        org.springframework.data.domain.PageRequest.of(0, 20))
-                .getContent();
+        Double effectiveLat = latitude;
+        Double effectiveLon = longitude;
+
+        // If no coordinates provided, use donor's registered location
+        if (effectiveLat == null || effectiveLon == null) {
+            if (donor.getGeoLocation() != null
+                    && donor.getGeoLocation().getLatitude() != null
+                    && donor.getGeoLocation().getLongitude() != null) {
+                effectiveLat = donor.getGeoLocation().getLatitude().doubleValue();
+                effectiveLon = donor.getGeoLocation().getLongitude().doubleValue();
+            } else {
+                log.warn("No location available for donor {} — cannot perform nearby search", donorId);
+                return List.of();
+            }
+        }
+
+        double effectiveRadius = radiusKm != null && radiusKm > 0 ? radiusKm : defaultSearchRadiusKm;
+
+        log.info("Searching nearby requests for donor {}: location=({},{}) radius={}km bloodGroup={}",
+                donorId, effectiveLat, effectiveLon, effectiveRadius, donor.getBloodGroup());
+
+        return bloodRequestSearchRepository.findNearbyPending(
+                effectiveLat,
+                effectiveLon,
+                effectiveRadius,
+                donor.getBloodGroup(),
+                20
+        );
     }
 
     private ScheduleDto toScheduleDto(RequestSchedule schedule) {
