@@ -1,12 +1,17 @@
 package com.bd.blooddonorfinder.modules.geosearch.domain.model.es.SearchParam;
 
+import lombok.Builder;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
+import lombok.NoArgsConstructor;
+import lombok.experimental.SuperBuilder;
 
 import java.io.Serializable;
 
 @Data
 @EqualsAndHashCode(callSuper = true)
+@NoArgsConstructor
+@SuperBuilder
 public class GeoDonorSearchParams extends UserSearchParams implements Serializable {
 
     private Double latitude;
