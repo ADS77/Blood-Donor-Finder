@@ -22,7 +22,7 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
     @Query("""
            SELECT d FROM Document d
            WHERE d.owner.id = :ownerId
-             AND d.status = com.bd.blooddonorfinder.modules.user.domain.model.DocumentStatus.ACTIVE
+             AND d.status = "ACTIVE"
            ORDER BY d.createdAt DESC
            """)
     List<Document> findActiveFeed(@Param("ownerId") UUID ownerId,
@@ -31,7 +31,7 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
     @Query("""
            SELECT d FROM Document d
            WHERE d.owner.id = :ownerId
-             AND d.status = com.bd.blooddonorfinder.modules.user.domain.model.DocumentStatus.ACTIVE
+             AND d.status = "ACTIVE"
              AND d.createdAt < :before
            ORDER BY d.createdAt DESC
            """)
@@ -45,8 +45,8 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
     /** Admin review queue: unverified, still-active documents, oldest first. */
     @Query("""
            SELECT d FROM Document d
-           WHERE d.status = com.bd.blooddonorfinder.modules.user.domain.model.DocumentStatus.ACTIVE
-             AND d.verificationStatus = com.bd.blooddonorfinder.modules.user.domain.model.DocumentVerificationStatus.UNVERIFIED
+           WHERE d.status = "ACTIVE"
+             AND d.verificationStatus = "UNVERIFIED"
            ORDER BY d.createdAt ASC
            """)
     List<Document> findVerificationQueue(Pageable pageable);

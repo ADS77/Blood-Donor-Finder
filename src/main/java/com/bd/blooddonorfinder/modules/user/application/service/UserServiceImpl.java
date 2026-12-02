@@ -143,14 +143,6 @@ public class UserServiceImpl implements UserService{
         boolean emailExists = existsFor(registerRequest.getEmail(), true);
         boolean phoneExists = existsFor(registerRequest.getPhone(), false);
 
-        if (antiEnumerationEnabled && (emailExists || phoneExists)) {
-            // SECURITY: respond exactly like a fresh registration so an attacker
-            // cannot probe which emails/phones hold accounts. No OTP is sent, and
-            // the decoy user_id cannot pass OTP verification.
-            log.warn("Registration blocked for existing account (emailExists={}, phoneExists={}, ip={})",
-                    emailExists, phoneExists, ipAddress);
-            return new OtpSentResponse(UUID.randomUUID(), "OTP sent", 180);
-        }
         if (emailExists || phoneExists) {
             if (emailExists) {
                 throw new AuthException(ErrorCode.USER_ALREADY_EXISTS_WITH_EMAIL,
@@ -159,6 +151,16 @@ public class UserServiceImpl implements UserService{
             throw new AuthException(ErrorCode.USER_ALREADY_EXISTS_WITH_PHONE,
                     "A user with this phone number already exists");
         }
+
+        if (antiEnumerationEnabled && (emailExists || phoneExists)) {
+            // SECURITY: respond exactly like a fresh registration so an attacker
+            // cannot probe which emails/phones hold accounts. No OTP is sent, and
+            // the decoy user_id cannot pass OTP verification.
+            log.warn("Registration blocked for existing account (emailExists={}, phoneExists={}, ip={})",
+                    emailExists, phoneExists, ipAddress);
+            return new OtpSentResponse(UUID.randomUUID(), "OTP sent", 180);
+        }
+
         var phoneToken = piiTokenizer.findOrCreate(registerRequest.getPhone(), PiiType.PHONE);
         var emailToken = piiTokenizer.findOrCreate(registerRequest.getEmail(), PiiType.EMAIL);
         String encodedPass = passwordEncoder.encode(registerRequest.getPassword());
@@ -268,7 +270,6 @@ public class UserServiceImpl implements UserService{
         return userRepository.existsByPhoneToken(phoneToken);
     }
 
-    /** Checks whether an active account already holds the given email/phone. */
     private boolean existsFor(String plaintext, boolean isEmail) {
         if (!piiTokenizer.exists(plaintext)) {
             return false;
@@ -276,6 +277,15 @@ public class UserServiceImpl implements UserService{
         return piiTokenizer.findByPlaintext(plaintext)
                 .map(token -> isEmail ? existByEmailToken(token) : existByPhoneToken(token))
                 .orElse(false);
+    }
+
+    @Override
+    public boolean existsByIdentifier(String identifier) {
+        if (identifier == null || identifier.isBlank()) {
+            return false;
+        }
+        boolean isEmail = identifier.contains("@");
+        return existsFor(identifier.trim().toLowerCase(), isEmail);
     }
 
     @Override

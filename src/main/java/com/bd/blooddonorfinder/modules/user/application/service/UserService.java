@@ -39,6 +39,7 @@ public interface UserService {
 
     OtpSentResponse registerNewUser(RegisterRequest registerRequest, String ipAddress, String userAgent);
 
+    @Deprecated
     RestApiResponse<User> registerUser(RegisterRequest registrationRequest);
 
     public User findByPhone(String phone);
@@ -48,6 +49,15 @@ public interface UserService {
     public boolean existByEmailToken(PiiToken emailToken);
 
     boolean existByPhoneToken(PiiToken phoneToken);
+
+    /**
+     * Check if a user exists by email or phone identifier.
+     * Uses PII tokenization for secure lookup.
+     *
+     * @param identifier email or phone number
+     * @return true if user exists with this identifier
+     */
+    boolean existsByIdentifier(String identifier);
 
     User saveUser(User user);
 

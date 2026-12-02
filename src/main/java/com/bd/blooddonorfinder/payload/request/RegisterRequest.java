@@ -47,11 +47,4 @@ public class RegisterRequest implements Serializable {
     @JsonProperty("geo_location")
     private GeoLocation geoLocation;
 
-    /**
-     * Dead on purpose: roles are assigned server-side (ROLE_DONOR on
-     * verification). Ignored so a future refactor cannot wire client input
-     * into role assignment (privilege escalation).
-     */
-    @JsonIgnore
-    private String role;
 }

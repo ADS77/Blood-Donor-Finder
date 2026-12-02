@@ -36,10 +36,6 @@ public class RestApiResponse<T>  {
 
     public static <T> RestApiResponse<T> success(T data, String message) {
         RestApiResponse<T> response = new RestApiResponse<>();
-        // A list payload must populate the list slot so totalCount reflects the
-        // page size (see SuccessDetails list constructor); a bare object gets
-        // totalCount=1. Every success path also carries statusCode=SUCCESS so
-        // clients can branch on it consistently across endpoints.
         response.setSuccess(new SuccessDetails<>(data, message));
         response.setStatus(HttpStatus.OK);
         response.setStatusCode(StatusCode.SUCCESS);
@@ -47,7 +43,7 @@ public class RestApiResponse<T>  {
         return response;
     }
 
-    public static <T> RestApiResponse<T> success(List<T> listData, String message) {
+/*    public static <T> RestApiResponse<T> success(List<T> listData, String message) {
         RestApiResponse<T> response = new RestApiResponse<>();
         SuccessDetails<T> successDetails = new SuccessDetails<>(listData,message);
         response.setSuccess(successDetails);
@@ -55,6 +51,6 @@ public class RestApiResponse<T>  {
         response.setStatusCode(StatusCode.SUCCESS);
         response.setMessage(message);
         return response;
-    }
+    }*/
 
 }
