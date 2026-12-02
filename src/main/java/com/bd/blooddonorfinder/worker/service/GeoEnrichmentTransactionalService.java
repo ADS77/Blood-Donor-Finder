@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -42,7 +43,6 @@ public class GeoEnrichmentTransactionalService {
             log.info("Already claimed by another instance for geo enrichment, userId = {}", userId);
             return;
         }
-
         Optional<User> user = userRepository.findById(userId);
         if(user.isPresent()){
             GeoLocation geoLocation = user.get().getGeoLocation();

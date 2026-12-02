@@ -46,7 +46,7 @@ public class GeoEnrichmentWorker {
             try {
                 geoEnrichmentTransactionalService.enrichSingleUser(user.getId());
             } catch (Exception e){
-                log.error("Unexpected error enriching userId={}: {}", user.getId(), e.getMessage(), e);
+                log.error("Unexpected error for geo enrichment, userId={}: {}", user.getId(), e.getMessage(), e);
             }
             sleepQuietly(THROTTLE_MS);
         }
@@ -57,6 +57,7 @@ public class GeoEnrichmentWorker {
         try {
             Thread.sleep(throttleMs);
         } catch (InterruptedException e){
+            log.warn("Thread interrupted while working geo enrichment task");
             Thread.currentThread().interrupt();
         }
     }

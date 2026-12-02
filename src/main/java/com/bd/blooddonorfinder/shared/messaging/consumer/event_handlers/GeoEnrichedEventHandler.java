@@ -67,7 +67,8 @@ public class GeoEnrichedEventHandler extends AbstractSyncHandler<UserGeoEnriched
             return;
         }
         log.info("Updating geolocation in elastic for userId : {}", event.getUserId());
-        elasticSearchIndexService.partialUpdateGeo(event.getUserId(),
+        elasticSearchIndexService.partialUpdateGeo(
+                event.getUserId(),
                 event.getLatitude(),
                 event.getLongitude());
 

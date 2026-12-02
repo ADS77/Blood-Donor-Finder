@@ -26,7 +26,8 @@ import java.util.List;
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @Document(createIndex = false, indexName = ElasticIndexes.REGISTERED_DONORS_INDEX)
-public class DonorSearchDocument implements Serializable {
+public class
+DonorSearchDocument implements Serializable {
 
     @Id
     private String id;

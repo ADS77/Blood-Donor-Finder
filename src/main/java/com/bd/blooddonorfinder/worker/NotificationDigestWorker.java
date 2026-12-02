@@ -136,6 +136,7 @@ public class NotificationDigestWorker {
             case OTP -> "You received a verification code.";
             case DONOR_ALERT -> "Blood donor alert in your area.";
             case DIGEST -> "Notification digest summary.";
+            case GENERAL -> "You have a new notification.";
             case CHAT_MESSAGE -> (senderName != null ? senderName + ": " : "New message: ")
                     + (preview != null ? preview : "");
             case CHAT_OPENED -> "A chat was opened for one of your blood requests — reply when you're ready.";
