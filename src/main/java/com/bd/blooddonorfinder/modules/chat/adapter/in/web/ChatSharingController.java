@@ -1,8 +1,9 @@
 package com.bd.blooddonorfinder.modules.chat.adapter.in.web;
 
-import com.bd.blooddonorfinder.modules.chat.application.dto.ChatReportRequest;
-import com.bd.blooddonorfinder.modules.chat.application.dto.QuickTemplateDto;
+import com.bd.blooddonorfinder.modules.chat.application.dto.*;
 import com.bd.blooddonorfinder.modules.chat.application.service.ChatReportService;
+import com.bd.blooddonorfinder.modules.chat.application.service.ChatSharingService;
+import com.bd.blooddonorfinder.modules.chat.application.service.LiveLocationService;
 import com.bd.blooddonorfinder.modules.chat.application.service.QuickTemplateService;
 import com.bd.blooddonorfinder.payload.response.RestApiResponse;
 import com.bd.blooddonorfinder.shared.security.UserPrincipal;
@@ -30,33 +31,74 @@ public class ChatSharingController {
 
     private final QuickTemplateService quickTemplateService;
     private final ChatReportService chatReportService;
+    private final ChatSharingService chatSharingService;
+    private final LiveLocationService liveLocationService;
 
     @PostMapping("/{chatId}/share/location")
-    @Operation(summary = "Share location", description = "Share pin or live location")
-    public ResponseEntity<Map<String, String>> shareLocation(@PathVariable UUID chatId) {
-        // TODO: Implement location sharing (static pin or live tracking)
-        return ResponseEntity.ok(Map.of("message", "Location shared (not yet implemented)"));
+    @Operation(summary = "Share location", description = "Share a static location pin")
+    public ResponseEntity<RestApiResponse<ChatMessageDto>> shareLocation(
+            @PathVariable UUID chatId,
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody ShareLocationRequest request) {
+        ChatMessageDto message = chatSharingService.shareLocation(chatId, principal.getId(), request);
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, message));
+    }
+
+    @PostMapping("/{chatId}/share/live-location")
+    @Operation(summary = "Start live location", description = "Start real-time location tracking (auto-stops after 30 min)")
+    public ResponseEntity<RestApiResponse<LiveLocationDto>> startLiveLocation(
+            @PathVariable UUID chatId,
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody StartLiveLocationRequest request) {
+        LiveLocationDto dto = liveLocationService.startLiveLocation(chatId, principal.getId(), request);
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, dto));
+    }
+
+    @PutMapping("/{chatId}/share/live-location")
+    @Operation(summary = "Update live location", description = "Update position in an active live location session")
+    public ResponseEntity<RestApiResponse<LiveLocationDto>> updateLiveLocation(
+            @PathVariable UUID chatId,
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody LiveLocationUpdateRequest request) {
+        LiveLocationDto dto = liveLocationService.updateLocation(chatId, principal.getId(), request);
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, dto));
     }
 
     @DeleteMapping("/{chatId}/share/live-location")
     @Operation(summary = "Stop live location", description = "Stop real-time location tracking")
-    public ResponseEntity<Map<String, String>> stopLiveLocation(@PathVariable UUID chatId) {
-        // TODO: Implement stop live location
-        return ResponseEntity.ok(Map.of("message", "Live location stopped (not yet implemented)"));
+    public ResponseEntity<Map<String, String>> stopLiveLocation(
+            @PathVariable UUID chatId,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        liveLocationService.stopLiveLocation(chatId, principal.getId());
+        return ResponseEntity.ok(Map.of("message", "Live location stopped"));
+    }
+
+    @GetMapping("/{chatId}/share/live-location")
+    @Operation(summary = "Get active live location", description = "Get current user's active live location session if any")
+    public ResponseEntity<RestApiResponse<LiveLocationDto>> getActiveLiveLocation(
+            @PathVariable UUID chatId,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        LiveLocationDto dto = liveLocationService.getActiveSession(chatId, principal.getId());
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, dto));
     }
 
     @PostMapping("/{chatId}/share/hospital")
-    @Operation(summary = "Share hospital", description = "Share hospital info card")
-    public ResponseEntity<Map<String, String>> shareHospital(@PathVariable UUID chatId) {
-        // TODO: Implement hospital card sharing
-        return ResponseEntity.ok(Map.of("message", "Hospital shared (not yet implemented)"));
+    @Operation(summary = "Share hospital", description = "Share hospital/blood bank info card")
+    public ResponseEntity<RestApiResponse<ChatMessageDto>> shareHospital(
+            @PathVariable UUID chatId,
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody ShareHospitalRequest request) {
+        ChatMessageDto message = chatSharingService.shareHospital(chatId, principal.getId(), request);
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, message));
     }
 
     @PostMapping("/{chatId}/share/contact")
-    @Operation(summary = "Reveal contact", description = "Share phone number (irreversible)")
-    public ResponseEntity<Map<String, String>> shareContact(@PathVariable UUID chatId) {
-        // TODO: Implement contact sharing
-        return ResponseEntity.ok(Map.of("message", "Contact shared (not yet implemented)"));
+    @Operation(summary = "Reveal contact", description = "Share phone number (IRREVERSIBLE)")
+    public ResponseEntity<RestApiResponse<ChatMessageDto>> shareContact(
+            @PathVariable UUID chatId,
+            @AuthenticationPrincipal UserPrincipal principal) {
+        ChatMessageDto message = chatSharingService.shareContact(chatId, principal.getId());
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, message));
     }
 
     @GetMapping("/quick-templates")
