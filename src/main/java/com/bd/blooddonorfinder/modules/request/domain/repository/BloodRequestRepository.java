@@ -33,10 +33,10 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
     @Modifying
     @Query("""
            UPDATE BloodRequest b
-           SET b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.ACCEPTED,
+           SET b.status = "ACCEPTED",
                b.acceptedDonor = :donor,
                b.acceptedAt = :acceptedAt
-           WHERE b.id = :requestId AND b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.PENDING
+           WHERE b.id = :requestId AND b.status = "PENDING"
            """)
     int acceptAtomically(@Param("requestId") UUID requestId,
                          @Param("donor") com.bd.blooddonorfinder.modules.user.domain.model.User donor,
@@ -78,12 +78,12 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
     @Modifying
     @Query("""
            UPDATE BloodRequest b
-           SET b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.PENDING_APPROVAL,
+           SET b.status = "PENDING_APPROVAL",
                b.donatedAt = :donatedAt,
                b.completionNotes = :notes,
                b.completionRequestedAt = :now
            WHERE b.id = :requestId
-             AND b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.ACCEPTED
+             AND b.status = "ACCEPTED"
              AND b.acceptedDonor.id = :donorId
            """)
     int markCompleteAtomically(@Param("requestId") UUID requestId,
@@ -101,10 +101,10 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
     @Modifying
     @Query("""
            UPDATE BloodRequest b
-           SET b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.FULFILLED,
+           SET b.status = "FULFILLED",
                b.completedAt = :now
            WHERE b.id = :requestId
-             AND b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.PENDING_APPROVAL
+             AND b.status = "PENDING_APPROVAL"
            """)
     int transitionToFulfilled(@Param("requestId") UUID requestId, @Param("now") Instant now);
 
@@ -117,9 +117,9 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
     @Modifying
     @Query("""
            UPDATE BloodRequest b
-           SET b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.CANCELLED
+           SET b.status = "CANCELLED"
            WHERE b.id = :requestId
-             AND b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.PENDING
+             AND b.status = "PENDING"
              AND b.requester.id = :requesterId
            """)
     int cancelAtomically(@Param("requestId") UUID requestId, @Param("requesterId") UUID requesterId);
@@ -129,11 +129,11 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
     @Modifying
     @Query("""
            UPDATE BloodRequest b
-           SET b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.DISPUTED,
+           SET b.status = "DISPUTED",
                b.disputedAt = :now,
                b.disputeReason = :reason
            WHERE b.id = :requestId
-             AND b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.PENDING_APPROVAL
+             AND b.status = "PENDING_APPROVAL"
            """)
     int transitionToDisputed(@Param("requestId") UUID requestId,
                              @Param("reason") String reason,
@@ -142,7 +142,7 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
     /** Auto-approval sweep: PENDING_APPROVAL requests whose completion claim is stale. */
     @Query("""
            SELECT b.id FROM BloodRequest b
-           WHERE b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.PENDING_APPROVAL
+           WHERE b.status = "PENDING_APPROVAL"
              AND b.completionRequestedAt < :cutoff
            """)
     List<UUID> findStaleCompletionIds(@Param("cutoff") Instant cutoff, Pageable pageable);
@@ -155,8 +155,8 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
     @Modifying
     @Query("""
            UPDATE BloodRequest b
-              SET b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.EXPIRED
-            WHERE b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.PENDING
+              SET b.status = "EXPIRED"
+            WHERE b.status = "PENDING"
               AND b.expiresAt < :now
            """)
     int expireStaleRequests(@Param("now") LocalDateTime now);
@@ -164,9 +164,8 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
     /** Unanswered URGENT/CRITICAL requests whose next escalation window has arrived. */
     @Query("""
            SELECT b FROM BloodRequest b
-           WHERE b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.PENDING
-             AND b.urgency IN (com.bd.blooddonorfinder.modules.notification.domain.model.RequestUrgency.URGENT,
-                               com.bd.blooddonorfinder.modules.notification.domain.model.RequestUrgency.CRITICAL)
+           WHERE b.status = "PENDING"
+             AND b.urgency IN ("URGENT", "CRITICAL")
              AND b.escalationLevel < :maxLevel
              AND COALESCE(b.lastEscalatedAt, b.requestTime) < :cutoff
            """)
@@ -192,11 +191,11 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
     @Modifying
     @Query("""
            UPDATE BloodRequest b
-              SET b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.FULFILLED,
+              SET b.status = "FULFILLED",
                   b.completedAt = :now,
                   b.adminNote = :note
             WHERE b.id = :requestId
-              AND b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.DISPUTED
+              AND b.status = "DISPUTED"
            """)
     int adminResolveDisputedToApproved(@Param("requestId") UUID requestId,
                                        @Param("note") String note,
@@ -207,12 +206,23 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
     @Modifying
     @Query("""
            UPDATE BloodRequest b
-              SET b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.CANCELLED,
+              SET b.status = "CANCELLED",
                   b.adminNote = :note
             WHERE b.id = :requestId
-              AND b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.DISPUTED
+              AND b.status = "DISPUTED"
            """)
     int adminResolveDisputedToCancelled(@Param("requestId") UUID requestId,
                                         @Param("note") String note,
                                         @Param("now") Instant now);
+
+    /** Cancel all pending requests for a user (account deletion). */
+    @Transactional
+    @Modifying
+    @Query("""
+           UPDATE BloodRequest b
+              SET b.status = "CANCELLED"
+            WHERE b.requester.id = :userId
+              AND b.status = "PENDING"
+           """)
+    int cancelAllPendingForUser(@Param("userId") UUID userId);
 }

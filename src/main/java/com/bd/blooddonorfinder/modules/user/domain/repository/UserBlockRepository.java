@@ -2,6 +2,7 @@ package com.bd.blooddonorfinder.modules.user.domain.repository;
 
 import com.bd.blooddonorfinder.modules.user.domain.model.UserBlock;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -23,4 +24,9 @@ public interface UserBlockRepository extends JpaRepository<UserBlock, UUID> {
     long countByBlockerUserId(@Param("userId") UUID userId);
 
     void deleteByBlockerUserIdAndBlockedUserId(UUID blockerUserId, UUID blockedUserId);
+
+    /** Delete all block relationships involving a user (account deletion). */
+    @Modifying
+    @Query("DELETE FROM UserBlock ub WHERE ub.blockerUser.id = :userId OR ub.blockedUser.id = :userId")
+    void deleteAllForUser(@Param("userId") UUID userId);
 }

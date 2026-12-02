@@ -6,6 +6,7 @@ import com.bd.blooddonorfinder.shared.domain.GeoStatus;
 import com.bd.blooddonorfinder.modules.donation.application.dto.SelfReportedDonationDto;
 import com.bd.blooddonorfinder.modules.donation.application.service.SelfReportedDonationService;
 import com.bd.blooddonorfinder.modules.user.application.dto.*;
+import com.bd.blooddonorfinder.modules.user.application.service.AccountDeletionService;
 import com.bd.blooddonorfinder.modules.user.application.service.BlockService;
 import com.bd.blooddonorfinder.modules.user.application.service.DataExportService;
 import com.bd.blooddonorfinder.modules.user.application.service.PrivacyService;
@@ -44,19 +45,22 @@ public class UserController {
     private final DataExportService dataExportService;
     private final SelfReportedDonationService selfReportedDonationService;
     private final PrivacyService privacyService;
+    private final AccountDeletionService accountDeletionService;
 
     public UserController(UserService userService,
                           LocationIngestService locationIngestService,
                           BlockService blockService,
                           DataExportService dataExportService,
                           SelfReportedDonationService selfReportedDonationService,
-                          PrivacyService privacyService) {
+                          PrivacyService privacyService,
+                          AccountDeletionService accountDeletionService) {
         this.userService = userService;
         this.locationIngestService = locationIngestService;
         this.blockService = blockService;
         this.dataExportService = dataExportService;
         this.selfReportedDonationService = selfReportedDonationService;
         this.privacyService = privacyService;
+        this.accountDeletionService = accountDeletionService;
     }
 
     /**
@@ -250,10 +254,13 @@ public class UserController {
     @DeleteMapping("/me")
     @Operation(summary = "Delete account", description = "Permanently delete your account (cannot be undone)")
     public ResponseEntity<Map<String, String>> deleteAccount(
-            @AuthenticationPrincipal UserPrincipal principal) {
-        // TODO: Implement account deletion with proper cascading and audit
-        log.warn("Account deletion requested by user {} - NOT IMPLEMENTED", principal.getId());
-        return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED)
-                .body(Map.of("message", "Account deletion not yet implemented"));
+            @AuthenticationPrincipal UserPrincipal principal,
+            HttpServletRequest request) {
+        String ipAddress = request.getRemoteAddr();
+        String userAgent = request.getHeader("User-Agent");
+
+        accountDeletionService.deleteAccount(principal.getId(), ipAddress, userAgent);
+
+        return ResponseEntity.ok(Map.of("message", "Account deleted successfully"));
     }
 }

@@ -3,7 +3,9 @@ package com.bd.blooddonorfinder.modules.request.domain.repository;
 import com.bd.blooddonorfinder.modules.request.domain.model.Invitation;
 import com.bd.blooddonorfinder.modules.request.domain.model.InvitationStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
@@ -32,4 +34,13 @@ public interface InvitationRepository extends JpaRepository<Invitation, UUID> {
 
     @Query("SELECT COUNT(i) FROM Invitation i WHERE i.request.id = :requestId AND i.status = 'ACCEPTED'")
     long countAcceptedByRequest(UUID requestId);
+
+    /** Cancel all pending invitations for a user (account deletion). */
+    @Modifying
+    @Query("""
+           UPDATE Invitation i SET i.status = 'CANCELLED'
+           WHERE (i.donor.id = :userId OR i.request.requester.id = :userId)
+             AND i.status = 'PENDING'
+           """)
+    int cancelAllPendingForUser(@Param("userId") UUID userId);
 }

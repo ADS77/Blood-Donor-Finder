@@ -59,4 +59,14 @@ public interface ChatRepository extends JpaRepository<Chat, UUID> {
            """)
     @EntityGraph(attributePaths = {"request", "requester", "donor"})
     List<Chat> findMyChats(@Param("userId") UUID userId, Pageable pageable);
+
+    /** Close all active chats for a user (account deletion). */
+    @Transactional
+    @Modifying
+    @Query("""
+           UPDATE Chat c SET c.status = 'CLOSED'
+           WHERE (c.requester.id = :userId OR c.donor.id = :userId)
+             AND c.status = 'ACTIVE'
+           """)
+    int closeAllChatsForUser(@Param("userId") UUID userId);
 }

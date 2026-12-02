@@ -63,7 +63,7 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
            UPDATE Notification n SET n.readAt = :readAt
            WHERE n.recipient.id = :userId
              AND n.referenceId = :chatId
-             AND n.type = com.bd.blooddonorfinder.modules.notification.domain.model.NotificationType.CHAT_MESSAGE
+             AND n.type = "CHAT_MESSAGE"
              AND n.readAt IS NULL
            """)
     int markChatMessagesRead(@Param("userId") UUID userId,
@@ -111,4 +111,10 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
            WHERE n.id IN :ids
            """)
     int markDigested(@Param("ids") List<UUID> ids, @Param("digestedAt") LocalDateTime digestedAt);
+
+    /** Delete all notifications for a user (account deletion). */
+    @Transactional
+    @Modifying
+    @Query("DELETE FROM Notification n WHERE n.recipient.id = :userId")
+    int deleteAllForUser(@Param("userId") UUID userId);
 }
