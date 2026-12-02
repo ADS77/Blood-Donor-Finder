@@ -1,14 +1,15 @@
 package com.bd.blooddonorfinder.kafka.consumer;
 
+import com.bd.blooddonorfinder.modules.notification.adapter.out.email.MailService;
+import com.bd.blooddonorfinder.modules.notification.domain.model.NotificationType;
+import com.bd.blooddonorfinder.payload.request.SendMailRequest;
 import com.bd.blooddonorfinder.shared.exception.EmailDeliveryException;
 import com.bd.blooddonorfinder.shared.exception.EmailPayloadException;
-import com.bd.blooddonorfinder.kafka.idempotency.ProcessedEventStore;
-import com.bd.blooddonorfinder.kafka.model.events.EmailNotificationEvent;
-import com.bd.blooddonorfinder.kafka.outbox.EmailOutboxDeliveryTracker;
-import com.bd.blooddonorfinder.model.enums.EmailNotificationType;
-import com.bd.blooddonorfinder.payload.request.SendMailRequest;
-import com.bd.blooddonorfinder.service.MailService;
-import com.bd.blooddonorfinder.utils.EmailPayloadCipher;
+import com.bd.blooddonorfinder.shared.messaging.consumer.EmailNotificationConsumer;
+import com.bd.blooddonorfinder.shared.messaging.idempotency.ProcessedEventStore;
+import com.bd.blooddonorfinder.shared.messaging.model.events.EmailNotificationEvent;
+import com.bd.blooddonorfinder.shared.messaging.outbox.EmailOutboxDeliveryTracker;
+import com.bd.blooddonorfinder.shared.utils.EmailPayloadCipher;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -113,7 +114,7 @@ class EmailNotificationConsumerTest {
     @Test
     void corruptPayloadIsAPermanentFailure() {
         EmailNotificationEvent event = EmailNotificationEvent.of(
-                EmailNotificationType.OTP, userId.toString(), "not-a-valid-ciphertext");
+                NotificationType.OTP, userId.toString(), "not-a-valid-ciphertext");
 
         assertThrows(EmailPayloadException.class,
                 () -> consumer.onEmailNotification(event, acknowledgment));
@@ -127,6 +128,6 @@ class EmailNotificationConsumerTest {
                 List.of(recipient), "noreply@sondhan.test", "Sondhan verification", body);
         String encrypted = cipher.encrypt(objectMapper.writeValueAsString(request));
         return EmailNotificationEvent.of(
-                EmailNotificationType.OTP, userId.toString(), encrypted);
+                NotificationType.OTP, userId.toString(), encrypted);
     }
 }

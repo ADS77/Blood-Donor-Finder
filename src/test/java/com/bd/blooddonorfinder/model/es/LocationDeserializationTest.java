@@ -1,6 +1,7 @@
 package com.bd.blooddonorfinder.model.es;
 
-import com.bd.blooddonorfinder.model.es.documents.DonorSearchDocument;
+import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.Location;
+import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.documents.DonorSearchDocument;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 

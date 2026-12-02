@@ -1,12 +1,13 @@
 package com.bd.blooddonorfinder.service;
 
-import com.bd.blooddonorfinder.kafka.outbox.EmailOutboxPublisher;
-import com.bd.blooddonorfinder.model.common.GeoLocation;
-import com.bd.blooddonorfinder.model.common.User;
-import com.bd.blooddonorfinder.model.enums.EmailNotificationType;
+import com.bd.blooddonorfinder.modules.auth.application.service.auth.PiiService;
+import com.bd.blooddonorfinder.modules.notification.application.service.NotificationManagerImpl;
+import com.bd.blooddonorfinder.modules.notification.domain.model.NotificationType;
+import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.payload.request.DonorSearchRequest;
 import com.bd.blooddonorfinder.payload.request.SendMailRequest;
-import com.bd.blooddonorfinder.service.auth.PiiService;
+import com.bd.blooddonorfinder.shared.domain.GeoLocation;
+import com.bd.blooddonorfinder.shared.messaging.outbox.EmailOutboxPublisher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -48,7 +49,7 @@ class NotificationManagerImplTest {
     void notifyByMail_queuesOtpWithoutCallingSmtp() {
         User user = user("John");
         when(emailOutboxPublisher.enqueue(any(SendMailRequest.class),
-                eq(EmailNotificationType.OTP), eq(user.getId()))).thenReturn("event-1");
+                eq(NotificationType.OTP), eq(user.getId()))).thenReturn("event-1");
 
         boolean queued = notificationManager.notifyByMail(
                 user, "donor@example.com", "123456", "REGISTER");
@@ -56,7 +57,7 @@ class NotificationManagerImplTest {
         assertTrue(queued);
         ArgumentCaptor<SendMailRequest> captor = ArgumentCaptor.forClass(SendMailRequest.class);
         verify(emailOutboxPublisher).enqueue(
-                captor.capture(), eq(EmailNotificationType.OTP), eq(user.getId()));
+                captor.capture(), eq(NotificationType.OTP), eq(user.getId()));
 
         SendMailRequest request = captor.getValue();
         assertEquals(List.of("donor@example.com"), request.getMailTo());
@@ -75,7 +76,7 @@ class NotificationManagerImplTest {
 
         ArgumentCaptor<SendMailRequest> captor = ArgumentCaptor.forClass(SendMailRequest.class);
         verify(emailOutboxPublisher).enqueue(
-                captor.capture(), eq(EmailNotificationType.DONOR_ALERT), eq(donor.getId()));
+                captor.capture(), eq(NotificationType.DONOR_ALERT), eq(donor.getId()));
         assertEquals(List.of("jane@example.com"), captor.getValue().getMailTo());
     }
 

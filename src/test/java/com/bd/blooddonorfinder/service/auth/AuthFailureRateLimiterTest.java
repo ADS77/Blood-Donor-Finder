@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service.auth;
 
+import com.bd.blooddonorfinder.modules.auth.application.service.auth.AuthFailureRateLimiter;
 import com.bd.blooddonorfinder.shared.exception.RateLimitExceededException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

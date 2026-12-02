@@ -1,8 +1,9 @@
 package com.bd.blooddonorfinder.kafka.outbox;
 
-import com.bd.blooddonorfinder.model.EmailOutboxMessage;
-import com.bd.blooddonorfinder.model.enums.EmailOutboxStatus;
-import com.bd.blooddonorfinder.repository.EmailOutboxRepository;
+import com.bd.blooddonorfinder.shared.messaging.outbox.EmailOutboxMessage;
+import com.bd.blooddonorfinder.shared.messaging.outbox.EmailOutboxRelayService;
+import com.bd.blooddonorfinder.shared.messaging.outbox.EmailOutboxRepository;
+import com.bd.blooddonorfinder.shared.messaging.outbox.EmailOutboxStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

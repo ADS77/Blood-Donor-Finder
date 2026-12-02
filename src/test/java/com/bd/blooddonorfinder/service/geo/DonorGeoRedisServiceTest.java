@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service.geo;
 
+import com.bd.blooddonorfinder.modules.geosearch.application.service.geo.DonorGeoRedisService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

@@ -1,9 +1,13 @@
 package com.bd.blooddonorfinder.service.otp;
 
+import com.bd.blooddonorfinder.modules.auth.application.service.otp.OtpChannel;
+import com.bd.blooddonorfinder.modules.auth.application.service.otp.OtpChannelType;
+import com.bd.blooddonorfinder.modules.auth.application.service.otp.OtpDeliveryService;
+import com.bd.blooddonorfinder.modules.auth.application.service.otp.OtpMessage;
+import com.bd.blooddonorfinder.modules.auth.domain.model.OtpPurpose;
+import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.shared.exception.AuthException;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
-import com.bd.blooddonorfinder.model.common.User;
-import com.bd.blooddonorfinder.model.enums.OtpPurpose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

@@ -1,16 +1,17 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.auth.application.service.OtpService;
+import com.bd.blooddonorfinder.modules.auth.application.service.auth.PiiService;
+import com.bd.blooddonorfinder.modules.auth.application.service.otp.OtpFailureTracker;
+import com.bd.blooddonorfinder.modules.auth.domain.model.OtpCode;
+import com.bd.blooddonorfinder.modules.auth.domain.model.OtpPurpose;
+import com.bd.blooddonorfinder.modules.auth.domain.repository.OtpCodeRepository;
+import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.shared.exception.InvalidOtpException;
 import com.bd.blooddonorfinder.shared.exception.OtpAlreadyUsedException;
 import com.bd.blooddonorfinder.shared.exception.OtpExpiredException;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
-import com.bd.blooddonorfinder.model.OtpCode;
-import com.bd.blooddonorfinder.model.common.User;
-import com.bd.blooddonorfinder.model.enums.OtpPurpose;
-import com.bd.blooddonorfinder.repository.OtpCodeRepository;
-import com.bd.blooddonorfinder.service.auth.PiiService;
-import com.bd.blooddonorfinder.service.otp.OtpFailureTracker;
-import com.bd.blooddonorfinder.utils.HashUtils;
+import com.bd.blooddonorfinder.shared.utils.HashUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

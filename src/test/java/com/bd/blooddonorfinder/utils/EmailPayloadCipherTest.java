@@ -1,6 +1,7 @@
 package com.bd.blooddonorfinder.utils;
 
 import com.bd.blooddonorfinder.shared.exception.EmailPayloadException;
+import com.bd.blooddonorfinder.shared.utils.EmailPayloadCipher;
 import org.junit.jupiter.api.Test;
 
 import java.util.Base64;

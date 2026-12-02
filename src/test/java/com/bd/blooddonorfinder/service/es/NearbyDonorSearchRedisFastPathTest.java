@@ -1,15 +1,16 @@
 package com.bd.blooddonorfinder.service.es;
 
-import com.bd.blooddonorfinder.model.es.SearchParam.GeoDonorSearchParams;
-import com.bd.blooddonorfinder.model.es.SearchParam.UserSearchParams;
-import com.bd.blooddonorfinder.model.es.documents.DonorSearchDocument;
-import com.bd.blooddonorfinder.model.es.documents.RegisteredDonorDocument;
+import com.bd.blooddonorfinder.modules.geosearch.application.service.es.UserElasticSearchServiceImpl;
+import com.bd.blooddonorfinder.modules.geosearch.application.service.geo.DonorGeoRedisService;
+import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.SearchParam.GeoDonorSearchParams;
+import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.SearchParam.UserSearchParams;
+import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.documents.DonorSearchDocument;
+import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.documents.RegisteredDonorDocument;
+import com.bd.blooddonorfinder.modules.geosearch.domain.repository.es.RegisteredDonorDocumentRepository;
+import com.bd.blooddonorfinder.modules.geosearch.domain.repository.es.UserElasticSearchCustomRepository;
+import com.bd.blooddonorfinder.modules.geosearch.domain.repository.es.UserElasticSearchRepository;
 import com.bd.blooddonorfinder.payload.request.NearbyDonorSearchRequest;
 import com.bd.blooddonorfinder.payload.response.NearbyDonorSearchResponse;
-import com.bd.blooddonorfinder.repository.es.RegisteredDonorDocumentRepository;
-import com.bd.blooddonorfinder.repository.es.UserElasticSearchCustomRepository;
-import com.bd.blooddonorfinder.repository.es.UserElasticSearchRepository;
-import com.bd.blooddonorfinder.service.geo.DonorGeoRedisService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

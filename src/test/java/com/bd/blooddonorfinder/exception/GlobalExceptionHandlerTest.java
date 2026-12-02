@@ -1,10 +1,18 @@
 package com.bd.blooddonorfinder.exception;
 
-import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
+import com.bd.blooddonorfinder.modules.auth.application.dto.VerifyOtpRequest;
+import com.bd.blooddonorfinder.modules.auth.application.service.auth.AuthFailureRateLimiter;
 import com.bd.blooddonorfinder.payload.request.LoginRequest;
-import com.bd.blooddonorfinder.payload.request.VerifyOtpRequest;
 import com.bd.blooddonorfinder.payload.response.ApiErrorResponse;
-import com.bd.blooddonorfinder.service.auth.AuthFailureRateLimiter;
+import com.bd.blooddonorfinder.shared.exception.AccountLockedException;
+import com.bd.blooddonorfinder.shared.exception.AuthException;
+import com.bd.blooddonorfinder.shared.exception.GlobalExceptionHandler;
+import com.bd.blooddonorfinder.shared.exception.InvalidOtpException;
+import com.bd.blooddonorfinder.shared.exception.InvalidOtpPurposeException;
+import com.bd.blooddonorfinder.shared.exception.OtpAlreadyUsedException;
+import com.bd.blooddonorfinder.shared.exception.OtpExpiredException;
+import com.bd.blooddonorfinder.shared.exception.RateLimitExceededException;
+import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;

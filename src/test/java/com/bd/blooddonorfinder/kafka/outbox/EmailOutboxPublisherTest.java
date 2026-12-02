@@ -1,13 +1,14 @@
 package com.bd.blooddonorfinder.kafka.outbox;
 
-import com.bd.blooddonorfinder.kafka.model.events.EmailNotificationEvent;
-import com.bd.blooddonorfinder.model.EmailOutboxMessage;
-import com.bd.blooddonorfinder.model.enums.EmailNotificationType;
-import com.bd.blooddonorfinder.model.enums.EmailOutboxStatus;
+import com.bd.blooddonorfinder.modules.notification.domain.model.NotificationType;
 import com.bd.blooddonorfinder.payload.request.MailAttachment;
 import com.bd.blooddonorfinder.payload.request.SendMailRequest;
-import com.bd.blooddonorfinder.repository.EmailOutboxRepository;
-import com.bd.blooddonorfinder.utils.EmailPayloadCipher;
+import com.bd.blooddonorfinder.shared.messaging.model.events.EmailNotificationEvent;
+import com.bd.blooddonorfinder.shared.messaging.outbox.EmailOutboxMessage;
+import com.bd.blooddonorfinder.shared.messaging.outbox.EmailOutboxPublisher;
+import com.bd.blooddonorfinder.shared.messaging.outbox.EmailOutboxRepository;
+import com.bd.blooddonorfinder.shared.messaging.outbox.EmailOutboxStatus;
+import com.bd.blooddonorfinder.shared.utils.EmailPayloadCipher;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,7 +54,7 @@ class EmailOutboxPublisherTest {
                 "Verification code",
                 "<p>Your code is 123456</p>");
 
-        String eventId = publisher.enqueue(request, EmailNotificationType.OTP, userId);
+        String eventId = publisher.enqueue(request, NotificationType.OTP, userId);
 
         ArgumentCaptor<EmailOutboxMessage> captor = ArgumentCaptor.forClass(EmailOutboxMessage.class);
         verify(repository).save(captor.capture());
@@ -70,7 +71,7 @@ class EmailOutboxPublisherTest {
 
         EmailNotificationEvent envelope =
                 objectMapper.readValue(row.getPayload(), EmailNotificationEvent.class);
-        assertEquals(EmailNotificationType.OTP, envelope.getNotificationType());
+        assertEquals(NotificationType.OTP, envelope.getNotificationType());
         assertNotNull(envelope.getPayload());
         assertNotEquals("123456", envelope.getPayload());
         assertNotEquals("donor@example.com", envelope.getPayload());
@@ -87,7 +88,7 @@ class EmailOutboxPublisherTest {
         SendMailRequest request = SendMailRequest.of(
                 List.of("donor@example.com"), "noreply@sondhan.test", "subject", "body");
 
-        publisher.enqueue(request, EmailNotificationType.GENERAL, null);
+        publisher.enqueue(request, NotificationType.GENERAL, null);
 
         ArgumentCaptor<EmailOutboxMessage> captor = ArgumentCaptor.forClass(EmailOutboxMessage.class);
         verify(repository).save(captor.capture());
@@ -101,7 +102,7 @@ class EmailOutboxPublisherTest {
         request.setAttachments(List.of(new MailAttachment("report.pdf", null)));
 
         assertThrows(IllegalArgumentException.class,
-                () -> publisher.enqueue(request, EmailNotificationType.GENERAL, UUID.randomUUID()));
+                () -> publisher.enqueue(request, NotificationType.GENERAL, UUID.randomUUID()));
         verify(repository, never()).save(any(EmailOutboxMessage.class));
     }
 
@@ -111,7 +112,7 @@ class EmailOutboxPublisherTest {
                 List.of(), "noreply@sondhan.test", "subject", "body");
 
         assertThrows(IllegalArgumentException.class,
-                () -> publisher.enqueue(request, EmailNotificationType.GENERAL, UUID.randomUUID()));
+                () -> publisher.enqueue(request, NotificationType.GENERAL, UUID.randomUUID()));
         verify(repository, never()).save(any(EmailOutboxMessage.class));
     }
 }
