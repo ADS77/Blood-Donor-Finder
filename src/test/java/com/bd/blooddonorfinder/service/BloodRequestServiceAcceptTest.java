@@ -1,15 +1,18 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.notification.application.service.NotificationService;
+import com.bd.blooddonorfinder.modules.notification.domain.model.NotificationType;
+import com.bd.blooddonorfinder.modules.request.application.dto.BloodRequestViewDto;
+import com.bd.blooddonorfinder.modules.request.application.service.BloodRequestServiceImpl;
+import com.bd.blooddonorfinder.modules.request.domain.model.BloodRequest;
+import com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus;
+import com.bd.blooddonorfinder.modules.request.domain.repository.BloodRequestRepository;
+import com.bd.blooddonorfinder.modules.request.domain.repository.es.BloodRequestSearchRepository;
+import com.bd.blooddonorfinder.modules.user.domain.model.User;
+import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
+import com.bd.blooddonorfinder.payload.response.RestApiResponse;
 import com.bd.blooddonorfinder.shared.exception.AuthException;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
-import com.bd.blooddonorfinder.model.BloodRequest;
-import com.bd.blooddonorfinder.model.common.User;
-import com.bd.blooddonorfinder.model.enums.NotificationType;
-import com.bd.blooddonorfinder.model.enums.RequestStatus;
-import com.bd.blooddonorfinder.payload.response.BloodRequestViewDto;
-import com.bd.blooddonorfinder.payload.response.RestApiResponse;
-import com.bd.blooddonorfinder.repository.BloodRequestRepository;
-import com.bd.blooddonorfinder.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -46,12 +49,14 @@ class BloodRequestServiceAcceptTest {
     private UserRepository userRepository;
     @Mock
     private NotificationService notificationService;
+    @Mock
+    private BloodRequestSearchRepository bloodRequestSearchRepository;
 
     private BloodRequestServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new BloodRequestServiceImpl(bloodRequestRepository, userRepository, notificationService);
+        service = new BloodRequestServiceImpl(bloodRequestRepository, userRepository, notificationService, bloodRequestSearchRepository);
     }
 
     @Test
