@@ -7,6 +7,8 @@ public enum NotificationType {
     DONOR_ALERT,
     /** Digest notification summarizing multiple events. */
     DIGEST,
+    /** Generic notification not tied to a specific domain event. */
+    GENERAL,
     CHAT_MESSAGE,
     /** A request participant opened the private conversation. */
     CHAT_OPENED,

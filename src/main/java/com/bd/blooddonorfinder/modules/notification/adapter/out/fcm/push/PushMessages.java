@@ -18,6 +18,7 @@ final class PushMessages {
             case OTP -> "Verification Code";
             case DONOR_ALERT -> "Blood Request Alert";
             case DIGEST -> "Your Sondhan Activity";
+            case GENERAL -> "Sondhan Notification";
             case CHAT_MESSAGE -> name(payload, "senderName") + " sent you a message";
             case CHAT_OPENED -> name(payload, "initiatorName") + " started a chat with you";
             case REQUEST_ACCEPTED -> "A donor accepted your blood request 🩸";
@@ -35,6 +36,7 @@ final class PushMessages {
             case OTP -> "Your verification code: " + str(payload, "code", "XXXXXX");
             case DONOR_ALERT -> str(payload, "bloodGroup", "Blood") + " needed in your area.";
             case DIGEST -> "You have " + str(payload, "count", "new") + " unread notifications.";
+            case GENERAL -> str(payload, "message", "You have a new notification.");
             case CHAT_MESSAGE -> str(payload, "preview", "Tap to open the chat.");
             case CHAT_OPENED -> "Open the app to say hello and coordinate the donation.";
             case REQUEST_ACCEPTED -> name(payload, "donorName")
