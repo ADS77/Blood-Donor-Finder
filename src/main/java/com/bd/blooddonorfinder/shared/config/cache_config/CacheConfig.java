@@ -43,6 +43,7 @@ public class CacheConfig {
         cacheConfigurations.put(RedisCacheKey.GEOLOCATIONS, defaultCacheConfig.entryTtl(Duration.ofDays(30)));
         cacheConfigurations.put(RedisCacheKey.USER_PROFILES,defaultCacheConfig.entryTtl(Duration.ofHours(2)));
         cacheConfigurations.put(RedisCacheKey.DONOR_SEARCH,defaultCacheConfig.entryTtl(Duration.ofMinutes(10)));
+        cacheConfigurations.put(RedisCacheKey.REVERSE_GEOCODE, defaultCacheConfig.entryTtl(Duration.ofDays(30)));
 
         return RedisCacheManager.builder(cacheWriter)
                 .cacheDefaults(defaultCacheConfig)
