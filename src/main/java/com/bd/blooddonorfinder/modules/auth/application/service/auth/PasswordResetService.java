@@ -51,24 +51,16 @@ public class PasswordResetService {
 
     @Transactional
     public PasswordResetResponse initiatePasswordReset(PasswordResetRequest request, String ipAddress, String userAgent) {
-        // Find user by encrypted phone/email using PII token system
         PiiToken piiToken = piiTokenizer.findByPlaintext(request.getIdentifier())
                 .orElseThrow(() -> new AuthException(ErrorCode.USER_NOT_FOUND,
-                        "No account found with this email or phone")); // Generic message prevents user enumeration
-
+                        "No account found with this email or phone"));
         User user = userRepository.findByPhoneToken(piiToken)
                 .or(() -> userRepository.findByEmailToken(piiToken))
                 .orElseThrow(() -> new AuthException(ErrorCode.USER_NOT_FOUND,
                         "No account found"));
-
-        // Verify OTP code
         otpService.verifyOtp(user, request.getOtpCode(), OtpPurpose.PASSWORD_RESET);
-
-        // Generate secure password reset token
         String resetToken = generateSecureToken();
         String tokenHash = hashToken(resetToken);
-
-        // Save reset token
         PasswordResetToken passwordResetToken = new PasswordResetToken();
         passwordResetToken.setUser(user);
         passwordResetToken.setTokenHash(tokenHash);
@@ -77,21 +69,14 @@ public class PasswordResetService {
         passwordResetToken.setIpAddress(ipAddress);
         passwordResetToken.setUserAgent(userAgent);
         resetTokenRepository.save(passwordResetToken);
-
-        // Audit log
         auditService.log(AuditEvent.PASSWORD_RESET_INITIATED, user.getId(), ipAddress, userAgent);
-
         log.info("Password reset initiated for user {}", user.getId());
-
         return new PasswordResetResponse(resetToken, TOKEN_EXPIRY_MINUTES);
     }
 
     @Transactional
     public void completePasswordReset(CompletePasswordResetRequest request) {
-        // Hash the submitted token to lookup in database
         String tokenHash = hashToken(request.getToken());
-
-        // Find reset token (only unused tokens)
         PasswordResetToken resetToken = resetTokenRepository.findByTokenHashAndUsedAtIsNull(tokenHash)
                 .orElseThrow(() -> new AuthException(ErrorCode.TOKEN_INVALID,
                         "Invalid or expired reset token"));

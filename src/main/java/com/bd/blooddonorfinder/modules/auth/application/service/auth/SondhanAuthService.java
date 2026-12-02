@@ -269,7 +269,6 @@ public class SondhanAuthService implements AuthService {
         String subject = request.getUserId() != null ? request.getUserId().toString() : "unknown";
         String scope = "verify-otp:" + Utils.otpPurposeKey(request.getPurpose());
         authFailureRateLimiter.checkAllowed(scope, ipAddress, subject);
-
         try {
             OtpPurpose purpose = Utils.parseOtpPurpose(request.getPurpose());
             User user;

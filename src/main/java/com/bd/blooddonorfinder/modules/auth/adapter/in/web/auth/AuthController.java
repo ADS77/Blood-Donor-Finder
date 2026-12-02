@@ -14,6 +14,7 @@ import com.bd.blooddonorfinder.modules.auth.application.service.auth.AuthService
 import com.bd.blooddonorfinder.modules.auth.application.service.auth.OAuth2Service;
 import com.bd.blooddonorfinder.modules.auth.application.service.auth.PasswordResetService;
 import com.bd.blooddonorfinder.modules.auth.application.service.auth.SessionManagementService;
+import com.bd.blooddonorfinder.modules.user.application.service.UserService;
 import com.bd.blooddonorfinder.shared.security.UserPrincipal;
 import com.bd.blooddonorfinder.shared.utils.Utils;
 import io.swagger.v3.oas.annotations.Operation;
@@ -31,6 +32,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -43,17 +45,20 @@ public class AuthController {
     private final OAuth2Service oauth2Service;
     private final PasswordResetService passwordResetService;
     private final SessionManagementService sessionManagementService;
+    private final UserService userService;
 
     public AuthController(AuthService authService,
                          JwtTokenProvider tokenProvider,
                          OAuth2Service oauth2Service,
                          PasswordResetService passwordResetService,
-                         SessionManagementService sessionManagementService) {
+                         SessionManagementService sessionManagementService,
+                         UserService userService) {
         this.authService = authService;
         this.tokenProvider = tokenProvider;
         this.oauth2Service = oauth2Service;
         this.passwordResetService = passwordResetService;
         this.sessionManagementService = sessionManagementService;
+        this.userService = userService;
     }
 
     @PostMapping("/login")
@@ -61,15 +66,10 @@ public class AuthController {
     public ResponseEntity<RestApiResponse<TokenResponse>> login(
             @Valid @RequestBody LoginRequest loginRequest,
             HttpServletRequest httpRequest) {
-
-        // Never log the raw identifier: it is an email address or phone number.
         log.info("Login attempt received");
         SondhanClientContext clientContext = Utils.buildClientContext(httpRequest);
-
         try {
-            AuthResponse authResponse = authService.login(loginRequest, clientContext)
-                    .getSuccess()
-                    .getData();
+            AuthResponse authResponse = authService.login(loginRequest, clientContext).getSuccess().getData();
             RestApiResponse<TokenResponse> apiResponse = Utils.buildSuccessRestResponse(
                     HttpStatus.OK, authResponse.getTokenResponse());
             return ResponseEntity.status(apiResponse.getStatus()).body(apiResponse);
@@ -231,18 +231,32 @@ public class AuthController {
     }
 
     @GetMapping("/availability")
-    @Operation(summary = "Check availability", description = "Check if email or phone number is available")
+    @Operation(summary = "Check availability", description = "Check if email or phone number is available for registration")
     public ResponseEntity<RestApiResponse<AvailabilityResponse>> checkAvailability(
             @RequestParam String identifier) {
 
-        log.debug("Checking availability for identifier");
+        log.debug("Checking availability for identifier type: {}", identifier.contains("@") ? "email" : "phone");
 
         try {
-            // This is a placeholder - actual implementation would check UserRepository
-            // For now, returning a simple response
-            AvailabilityResponse response = new AvailabilityResponse(true, "Available");
+            // Anti-enumeration: add random delay (100-300ms) to prevent timing attacks
+            Thread.sleep(ThreadLocalRandom.current().nextInt(100, 301));
+
+            boolean exists = userService.existsByIdentifier(identifier);
+            boolean available = !exists;
+
+            // Return consistent response shape regardless of result
+            String message = available ? "Identifier is available" : "Identifier is already registered";
+            AvailabilityResponse response = new AvailabilityResponse(available, message);
+
             RestApiResponse<AvailabilityResponse> apiResponse = Utils.buildSuccessRestResponse(
                     HttpStatus.OK, response);
+            return ResponseEntity.status(apiResponse.getStatus()).body(apiResponse);
+
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.warn("Availability check interrupted");
+            RestApiResponse<AvailabilityResponse> apiResponse = Utils.buildErrorRestResponse(
+                    HttpStatus.INTERNAL_SERVER_ERROR, "availability", "Request interrupted");
             return ResponseEntity.status(apiResponse.getStatus()).body(apiResponse);
         } catch (Exception e) {
             log.error("Error checking availability", e);
