@@ -1,5 +1,9 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.donation.domain.model.donation.DonationConfirmation;
+import com.bd.blooddonorfinder.modules.reward.domain.model.RewardEventType;
+import com.bd.blooddonorfinder.modules.reward.application.service.RewardEvents;
+import java.util.List;
 import com.bd.blooddonorfinder.modules.notification.domain.model.NotificationType;
 import com.bd.blooddonorfinder.modules.donation.application.dto.DonationApprovalRequest;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationRatingService;
@@ -75,6 +79,8 @@ class DonationServiceMultiDonorTest {
     private LastDonationSync lastDonationSync;
     @Mock
     private DonationRatingService donationRatingService;
+    @Mock
+    private RewardEvents rewardEvents;
 
     private DonationServiceImpl service;
     private final User requester = user("Requester");
@@ -86,7 +92,7 @@ class DonationServiceMultiDonorTest {
         service = new DonationServiceImpl(bloodRequestRepository, donorAcceptanceRepository,
                 donationRecordRepository, bloodRequestSearchRepository, userRepository,
                 chatService, notificationService, new RequestDeadlinePolicy(72, 24, 6, 30),
-                lastDonationSync, donationRatingService, 300);
+                lastDonationSync, donationRatingService, rewardEvents, 300);
         lenient().when(donationRecordRepository.save(any(DonationRecord.class))).thenAnswer(invocation -> {
             DonationRecord record = invocation.getArgument(0);
             record.setId(UUID.randomUUID());
@@ -163,6 +169,29 @@ class DonationServiceMultiDonorTest {
         verify(donationRecordRepository, times(2)).save(records.capture());
         assertEquals(second, records.getAllValues().get(0).getDonor());
         assertEquals(first, records.getAllValues().get(1).getDonor());
+    }
+
+    @Test
+    void onlyARequesterWhoConfirmsEarnsTheirPoints() {
+        BloodRequest confirmed = acceptedRequest(1, first);
+        service.markComplete(first.getId(), confirmed.getId(), null);
+        Instant claimedAt = confirmed.getCompletionRequestedAt();
+        service.approve(requester.getId(), confirmed.getId(), null);
+
+        verify(rewardEvents).record(RewardEventType.CLAIM_ANSWERED, confirmed.getId(), claimedAt);
+        verify(rewardEvents).record(RewardEventType.REQUEST_COMPLETED, confirmed.getId());
+
+        BloodRequest ignored = acceptedRequest(1, second);
+        service.markComplete(second.getId(), ignored.getId(), null);
+        service.autoApprove(ignored.getId());
+
+        verify(rewardEvents, never()).record(eq(RewardEventType.CLAIM_ANSWERED), eq(ignored.getId()), any());
+        verify(rewardEvents, never()).record(RewardEventType.REQUEST_COMPLETED, ignored.getId());
+        verify(rewardEvents, times(2)).record(eq(RewardEventType.DONATION_CONFIRMED), any());
+        ArgumentCaptor<DonationRecord> records = ArgumentCaptor.forClass(DonationRecord.class);
+        verify(donationRecordRepository, times(2)).save(records.capture());
+        assertEquals(List.of(DonationConfirmation.REQUESTER, DonationConfirmation.AUTOMATIC),
+                records.getAllValues().stream().map(DonationRecord::getConfirmation).toList());
     }
 
     @Test

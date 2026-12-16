@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.modules.user.application.service;
 
+import com.bd.blooddonorfinder.modules.reward.domain.model.RewardEventType;
+import com.bd.blooddonorfinder.modules.reward.application.service.RewardEvents;
 import com.bd.blooddonorfinder.shared.exception.AuthException;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
 import com.bd.blooddonorfinder.modules.user.domain.model.document.Document;
@@ -87,17 +89,20 @@ public class DocumentServiceImpl implements DocumentService {
     private final UserRepository userRepository;
     private final StoragePort storage;
     private final NotificationService notificationService;
+    private final RewardEvents rewardEvents;
     private final int presignTtlSeconds;
 
     public DocumentServiceImpl(DocumentRepository documentRepository,
                                UserRepository userRepository,
                                StoragePort storage,
                                NotificationService notificationService,
+                               RewardEvents rewardEvents,
                                @Value("${app.storage.presign-ttl-seconds:300}") int presignTtlSeconds) {
         this.documentRepository = documentRepository;
         this.userRepository = userRepository;
         this.storage = storage;
         this.notificationService = notificationService;
+        this.rewardEvents = rewardEvents;
         this.presignTtlSeconds = presignTtlSeconds;
     }
 
@@ -142,6 +147,9 @@ public class DocumentServiceImpl implements DocumentService {
         }
 
         Document saved = documentRepository.save(document);
+        if (docType == DocumentType.PROFILE_PHOTO) {
+            rewardEvents.record(RewardEventType.PROFILE_PHOTO_ADDED, ownerId);
+        }
         log.info("Uploaded document {} type={} owner={} bytes={} key={}",
                 saved.getId(), docType, ownerId, saved.getSizeBytes(), saved.getObjectKey());
         return toDto(saved);
@@ -225,6 +233,7 @@ public class DocumentServiceImpl implements DocumentService {
         boolean donorVerified = false;
         if (decision == DocumentVerificationStatus.APPROVED && document.getDocType() == DocumentType.BLOOD_REPORT) {
             donorVerified = userRepository.markDocumentVerified(document.getOwner().getId()) > 0;
+            rewardEvents.record(RewardEventType.BLOOD_REPORT_APPROVED, document.getOwner().getId());
         }
         log.info("Document={} verification={} by admin={} (donorVerified={})",
                 documentId, decision, adminId, donorVerified);

@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.reward.domain.model.RewardEventType;
+import com.bd.blooddonorfinder.modules.reward.application.service.RewardEvents;
 import com.bd.blooddonorfinder.modules.notification.application.service.NotificationService;
 import com.bd.blooddonorfinder.modules.user.application.service.DocumentServiceImpl;
 import com.bd.blooddonorfinder.modules.user.domain.model.DocumentStatus;
@@ -20,6 +22,7 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -40,6 +43,8 @@ class DocumentReviewTest {
     private UserRepository userRepository;
     @Mock
     private NotificationService notificationService;
+    @Mock
+    private RewardEvents rewardEvents;
 
     private DocumentServiceImpl service;
     private final Document document = new Document();
@@ -48,7 +53,7 @@ class DocumentReviewTest {
 
     @BeforeEach
     void setUp() {
-        service = new DocumentServiceImpl(documentRepository, userRepository, null, notificationService, 300);
+        service = new DocumentServiceImpl(documentRepository, userRepository, null, notificationService, rewardEvents, 300);
         owner.setId(UUID.randomUUID());
         document.setId(UUID.randomUUID());
         document.setOwner(owner);
@@ -67,6 +72,13 @@ class DocumentReviewTest {
     }
 
     @Test
+    void onlyAnApprovedBloodReport_earnsPoints() {
+        service.verify(adminId, document.getId(), DocumentVerificationStatus.APPROVED, null);
+
+        verify(rewardEvents).record(RewardEventType.BLOOD_REPORT_APPROVED, owner.getId());
+    }
+
+    @Test
     void otherDocuments_doNotVerifyTheDonor() {
         document.setDocType(DocumentType.DIAGNOSTIC_REPORT);
 
@@ -82,6 +94,7 @@ class DocumentReviewTest {
         service.verify(adminId, document.getId(), DocumentVerificationStatus.REJECTED, "Not readable");
 
         assertEquals(DocumentVerificationStatus.REJECTED, document.getVerificationStatus());
+        verifyNoInteractions(rewardEvents);
         verify(userRepository, never()).markDocumentVerified(any());
     }
 }

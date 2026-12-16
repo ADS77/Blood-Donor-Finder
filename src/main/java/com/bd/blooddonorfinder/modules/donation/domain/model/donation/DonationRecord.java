@@ -66,6 +66,11 @@ public class DonationRecord {
     @Column(name = "donated_at", nullable = false)
     private Instant donatedAt;
 
+    /** Null for donations recorded before this was kept. */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private DonationConfirmation confirmation;
+
     /** The requester's 1–5 stars, once the donor may see them; null until then. */
     @Column
     private Integer rating;

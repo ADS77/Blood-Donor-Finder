@@ -1,5 +1,8 @@
 package com.bd.blooddonorfinder.modules.donation.application.service;
 
+import com.bd.blooddonorfinder.modules.donation.domain.model.donation.DonationConfirmation;
+import com.bd.blooddonorfinder.modules.reward.domain.model.RewardEventType;
+import com.bd.blooddonorfinder.modules.reward.application.service.RewardEvents;
 import java.util.Set;
 import com.bd.blooddonorfinder.shared.exception.AuthException;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
@@ -63,6 +66,7 @@ public class DonationServiceImpl implements DonationService {
     private final RequestDeadlinePolicy deadlinePolicy;
     private final LastDonationSync lastDonationSync;
     private final DonationRatingService donationRatingService;
+    private final RewardEvents rewardEvents;
     private final long futureToleranceSeconds;
 
     public DonationServiceImpl(BloodRequestRepository bloodRequestRepository,
@@ -75,6 +79,7 @@ public class DonationServiceImpl implements DonationService {
                                RequestDeadlinePolicy deadlinePolicy,
                                LastDonationSync lastDonationSync,
                                DonationRatingService donationRatingService,
+                               RewardEvents rewardEvents,
                                @Value("${app.donation.future-tolerance-seconds:300}") long futureToleranceSeconds) {
         this.bloodRequestRepository = bloodRequestRepository;
         this.donorAcceptanceRepository = donorAcceptanceRepository;
@@ -86,6 +91,7 @@ public class DonationServiceImpl implements DonationService {
         this.deadlinePolicy = deadlinePolicy;
         this.lastDonationSync = lastDonationSync;
         this.donationRatingService = donationRatingService;
+        this.rewardEvents = rewardEvents;
         this.futureToleranceSeconds = futureToleranceSeconds;
     }
 
@@ -141,9 +147,13 @@ public class DonationServiceImpl implements DonationService {
         String review = body != null ? body.getReview() : null;
         Long totalDonations = request.getAcceptedDonor().getTotalDonations();
 
-        DonationDto donation = settleClaim(request, rating, review, Map.of(
+        recordClaimAnswered(request);
+        DonationDto donation = settleClaim(request, DonationConfirmation.REQUESTER, rating, review, Map.of(
                 "requestId", requestId.toString(),
                 "totalDonations", totalDonations != null ? totalDonations + 1 : 1L));
+        if (request.getStatus() == RequestStatus.FULFILLED) {
+            rewardEvents.record(RewardEventType.REQUEST_COMPLETED, requestId);
+        }
         log.info("Request={} donation approved by requester={} (rating={}, status={})",
                 requestId, requesterId, rating, request.getStatus());
         return donation;
@@ -158,6 +168,7 @@ public class DonationServiceImpl implements DonationService {
         }
         String reason = body.getReason();
 
+        recordClaimAnswered(request);
         request.disputeCompletion(reason, Instant.now());
         bloodRequestRepository.save(request);
         log.warn("Request={} completion disputed by requester={}", requestId, requesterId);
@@ -205,7 +216,7 @@ public class DonationServiceImpl implements DonationService {
                 || request.getAcceptedDonor() == null) {
             return; // raced or already resolved — nothing to do
         }
-        settleClaim(request, null, null, Map.of(
+        settleClaim(request, DonationConfirmation.AUTOMATIC, null, null, Map.of(
                 "requestId", requestId.toString(),
                 "autoConfirmed", true));
     }
@@ -222,7 +233,7 @@ public class DonationServiceImpl implements DonationService {
         }
         request.setAdminNote(note);
         DonationDto donation = approve
-                ? settleClaim(request, null, null, Map.of(
+                ? settleClaim(request, DonationConfirmation.ADMIN, null, null, Map.of(
                         "requestId", requestId.toString(),
                         "adminResolved", true,
                         "note", note != null ? note : ""))
@@ -274,8 +285,8 @@ public class DonationServiceImpl implements DonationService {
      * notification, then FULFILLED with the chat closed, or reopened when other
      * donors still have to donate. Caller holds the row lock.
      */
-    private DonationDto settleClaim(BloodRequest request, Integer rating, String review,
-                                    Map<String, Object> payload) {
+    private DonationDto settleClaim(BloodRequest request, DonationConfirmation confirmation, Integer rating,
+                                    String review, Map<String, Object> payload) {
         User donor = request.getAcceptedDonor();
         if (request.getDonatedAt() == null) {
             request.setDonatedAt(Instant.now());
@@ -291,11 +302,14 @@ public class DonationServiceImpl implements DonationService {
         record.setRequester(request.getRequester());
         record.setBloodGroup(request.getBloodGroup());
         record.setDonatedAt(donatedAt);
+        record.setConfirmation(confirmation);
         record.setReview(rating == null ? review : null); // a review with stars stays hidden with them
         record = donationRecordRepository.save(record);
         if (rating != null) {
             donationRatingService.rateWhileConfirming(record, rating, review);
         }
+
+        rewardEvents.record(RewardEventType.DONATION_CONFIRMED, record.getId());
 
         // Built first: settling clears the completion fields for the next donor
         DonationDto donation = toDto(request.getId(), request, donatedAt, rating, review);
@@ -333,6 +347,13 @@ public class DonationServiceImpl implements DonationService {
                 "resolution", "REJECTED",
                 "note", note != null ? note : ""));
         return donation;
+    }
+
+    /** Before the claim is settled, which clears when it was made. */
+    private void recordClaimAnswered(BloodRequest request) {
+        if (request.getCompletionRequestedAt() != null) {
+            rewardEvents.record(RewardEventType.CLAIM_ANSWERED, request.getId(), request.getCompletionRequestedAt());
+        }
     }
 
     private void saveTransition(BloodRequest request) {

@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.modules.donation.application.service;
 
+import com.bd.blooddonorfinder.modules.reward.domain.model.RewardEventType;
+import com.bd.blooddonorfinder.modules.reward.application.service.RewardEvents;
 import com.bd.blooddonorfinder.modules.donation.application.dto.DonationRatingRequest;
 import com.bd.blooddonorfinder.modules.donation.domain.model.donation.DonationRating;
 import com.bd.blooddonorfinder.modules.donation.domain.model.donation.DonationRecord;
@@ -39,24 +41,27 @@ public class DonationRatingService {
     private final DonationRecordRepository recordRepository;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
+    private final RewardEvents rewardEvents;
     private final int daysToRate;
 
     public DonationRatingService(DonationRatingRepository ratingRepository,
                                  DonationRecordRepository recordRepository,
                                  UserRepository userRepository,
                                  NotificationService notificationService,
+                                 RewardEvents rewardEvents,
                                  @Value("${app.donation.rating-days:7}") int daysToRate) {
         this.ratingRepository = ratingRepository;
         this.recordRepository = recordRepository;
         this.userRepository = userRepository;
         this.notificationService = notificationService;
+        this.rewardEvents = rewardEvents;
         this.daysToRate = daysToRate;
     }
 
     /** The requester rates while confirming, when the donor cannot have rated yet. */
     @Transactional
     public void rateWhileConfirming(DonationRecord donation, int stars, String review) {
-        ratingRepository.save(DonationRating.byRequester(donation, stars, review));
+        save(DonationRating.byRequester(donation, stars, review));
     }
 
     @Transactional
@@ -78,7 +83,7 @@ public class DonationRatingService {
             throw new AuthException(ErrorCode.INVALID_REQUEST, "You have already rated this donation");
         }
 
-        DonationRating rating = ratingRepository.save(isDonor
+        DonationRating rating = save(isDonor
                 ? DonationRating.byDonor(donation, request.rating(), request.review())
                 : DonationRating.byRequester(donation, request.rating(), request.review()));
         if (!existing.isEmpty()) {
@@ -114,11 +119,18 @@ public class DonationRatingService {
         }
     }
 
+    private DonationRating save(DonationRating rating) {
+        DonationRating saved = ratingRepository.save(rating);
+        rewardEvents.record(RewardEventType.RATING_GIVEN, saved.getId());
+        return saved;
+    }
+
     private void reveal(DonationRating rating) {
         if (!rating.isHidden()) {
             return;
         }
         rating.reveal(Instant.now());
+        rewardEvents.record(RewardEventType.RATING_REVEALED, rating.getId());
         DonationRecord donation = rating.getDonation();
         if (rating.isAboutTheDonor()) {
             donation.setRating(rating.getStars());

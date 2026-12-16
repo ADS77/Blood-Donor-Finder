@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.user.application.service;
 
+import com.bd.blooddonorfinder.modules.reward.application.service.RewardQueryService;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationService;
 import com.bd.blooddonorfinder.modules.request.application.dto.BloodRequestScope;
 import com.bd.blooddonorfinder.modules.request.application.dto.BloodRequestViewDto;
@@ -27,6 +28,7 @@ public class DataExportService {
     private final UserService userService;
     private final BloodRequestService bloodRequestService;
     private final DonationService donationService;
+    private final RewardQueryService rewardQueryService;
     private final BlockService blockService;
 
     public DataExportDto export(UUID userId) {
@@ -35,6 +37,7 @@ public class DataExportService {
                 userService.getProfile(userId),
                 findAllRequests(userId),
                 donationService.myHistory(userId, null, MAX_DONATIONS),
+                rewardQueryService.completeHistory(userId),
                 blockService.getBlockedUsers(userId));
     }
 

@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.reward.domain.model.RewardEventType;
+import com.bd.blooddonorfinder.modules.reward.application.service.RewardEvents;
 import com.bd.blooddonorfinder.modules.donation.application.dto.DonationRatingRequest;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationRatingService;
 import com.bd.blooddonorfinder.modules.donation.domain.model.donation.DonationRating;
@@ -26,6 +28,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.mockito.Mockito.never;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -50,6 +53,8 @@ class DonationRatingServiceTest {
     private UserRepository userRepository;
     @Mock
     private NotificationService notificationService;
+    @Mock
+    private RewardEvents rewardEvents;
 
     private DonationRatingService service;
     private final User donor = user();
@@ -59,7 +64,7 @@ class DonationRatingServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new DonationRatingService(ratingRepository, recordRepository, userRepository, notificationService, 7);
+        service = new DonationRatingService(ratingRepository, recordRepository, userRepository, notificationService, rewardEvents, 7);
         BloodRequest request = new BloodRequest();
         request.setId(UUID.randomUUID());
         donation.setId(UUID.randomUUID());
@@ -82,6 +87,8 @@ class DonationRatingServiceTest {
         assertTrue(saved.get(0).isHidden());
         assertNull(donation.getRating());
         verifyNoInteractions(userRepository, notificationService);
+        // Points for the stars would tell the donor about them
+        verify(rewardEvents, never()).record(eq(RewardEventType.RATING_REVEALED), any());
     }
 
     @Test
@@ -95,6 +102,7 @@ class DonationRatingServiceTest {
         assertEquals("Thank you", donation.getReview());
         // The donor's average only counts what the requester gave
         verify(userRepository, times(1)).addDonorRating(donor.getId(), 5);
+        verify(rewardEvents, times(2)).record(eq(RewardEventType.RATING_REVEALED), any());
         verify(notificationService).notify(eq(donor.getId()), eq(NotificationType.RATING_RECEIVED), any(), any());
         verify(notificationService).notify(eq(requester.getId()), eq(NotificationType.RATING_RECEIVED), any(), any());
     }

@@ -1,5 +1,8 @@
 package com.bd.blooddonorfinder.modules.donation.application.service;
 
+import java.time.temporal.ChronoUnit;
+import java.time.ZoneId;
+import java.time.Instant;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.shared.exception.AuthException;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
@@ -31,6 +34,15 @@ public class DonationGap {
     /** Whoever donated at this moment or later still has to rest. */
     public LocalDateTime restingSince() {
         return LocalDate.now().minusDays(minGapDays).plusDays(1).atStartOfDay();
+    }
+
+    /** In either order, because donors report the day of a donation themselves. */
+    public boolean hasPassedBetween(Instant one, Instant other) {
+        return Math.abs(ChronoUnit.DAYS.between(dayOf(one), dayOf(other))) >= minGapDays;
+    }
+
+    private static LocalDate dayOf(Instant moment) {
+        return LocalDate.ofInstant(moment, ZoneId.systemDefault());
     }
 
     public void requirePassedFor(User donor) {

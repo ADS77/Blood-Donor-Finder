@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.donation.domain.repository;
 
+import java.time.LocalDateTime;
 import org.springframework.data.jpa.repository.Lock;
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
@@ -21,6 +22,8 @@ public interface DonationRecordRepository extends JpaRepository<DonationRecord, 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT d FROM DonationRecord d WHERE d.id = :id")
     Optional<DonationRecord> findForUpdateById(@Param("id") UUID id);
+
+    List<DonationRecord> findByDonorIdAndCreatedAtBefore(UUID donorId, LocalDateTime recordedBefore);
 
     @Query("SELECT MAX(d.donatedAt) FROM DonationRecord d WHERE d.donor.id = :donorId")
     Optional<Instant> findLatestDonatedAt(@Param("donorId") UUID donorId);

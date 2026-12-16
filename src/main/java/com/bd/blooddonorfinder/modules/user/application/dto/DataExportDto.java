@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.user.application.dto;
 
+import com.bd.blooddonorfinder.modules.reward.application.dto.RewardEntryDto;
 import com.bd.blooddonorfinder.modules.donation.application.dto.DonationDto;
 import com.bd.blooddonorfinder.modules.request.application.dto.BloodRequestViewDto;
 
@@ -12,5 +13,6 @@ public record DataExportDto(
         UserProfileDto profile,
         List<BloodRequestViewDto> requests,
         List<DonationDto> donations,
+        List<RewardEntryDto> rewards,
         List<BlockedUserDto> blockedPeople) {
 }

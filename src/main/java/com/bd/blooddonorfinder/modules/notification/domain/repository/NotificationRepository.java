@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.modules.notification.domain.repository;
 
+import com.bd.blooddonorfinder.modules.notification.domain.model.NotificationType;
+import java.util.Optional;
 import com.bd.blooddonorfinder.modules.notification.domain.model.notification.Notification;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -36,6 +38,14 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
     List<Notification> findFeedBefore(@Param("userId") UUID userId,
                                       @Param("before") LocalDateTime before,
                                       Pageable pageable);
+
+    /** When this person was first told about something. */
+    @Query("""
+           SELECT MIN(n.createdAt) FROM Notification n
+           WHERE n.recipient.id = :userId AND n.referenceId = :referenceId AND n.type = :type
+           """)
+    Optional<LocalDateTime> findFirstSentAt(@Param("userId") UUID userId, @Param("referenceId") UUID referenceId,
+                                            @Param("type") NotificationType type);
 
     @Query("""
            SELECT COUNT(n) FROM Notification n

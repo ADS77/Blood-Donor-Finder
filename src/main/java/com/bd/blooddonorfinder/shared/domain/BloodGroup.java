@@ -25,6 +25,11 @@ public enum BloodGroup {
         this.compatibleWith = compatibleWith;
     }
 
+    /** Negative groups are the ones that are hard to find. */
+    public boolean isNegative() {
+        return displayName.endsWith("-");
+    }
+
     /**
      * Check if this blood group can donate to another blood group.
      *
