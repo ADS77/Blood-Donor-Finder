@@ -56,6 +56,13 @@ public class RequestSchedule {
     @Column(name = "confirmed_at")
     private Instant confirmedAt;
 
+    /** Whether the 24-hour reminder notification was sent. */
+    @Column(name = "reminder_sent", nullable = false)
+    private Boolean reminderSent = false;
+
+    @Column(name = "reminder_sent_at")
+    private Instant reminderSentAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
@@ -70,5 +77,14 @@ public class RequestSchedule {
     public void confirm() {
         this.isConfirmed = true;
         this.confirmedAt = Instant.now();
+    }
+
+    /** A new time needs a new reminder. */
+    public void scheduleFor(Instant time) {
+        if (!time.equals(this.scheduledTime)) {
+            this.reminderSent = false;
+            this.reminderSentAt = null;
+        }
+        this.scheduledTime = time;
     }
 }

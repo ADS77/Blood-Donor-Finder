@@ -15,6 +15,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -25,11 +26,17 @@ import java.util.UUID;
 
 /**
  * Immutable record of one completed blood donation — written exactly once,
- * on requester approval (unique per blood request). Powers the donor's
+ * on requester approval (unique per blood request and donor). Powers the donor's
  * donation history and is the audit trail behind the counters on app_user.
  */
 @Entity
-@Table(name = "donation_record")
+@Table(
+    name = "donation_record",
+    uniqueConstraints = @UniqueConstraint(
+        name = "uk_donation_record_request_donor",
+        columnNames = {"blood_request_id", "donor_id"}
+    )
+)
 @Getter
 @Setter
 @NoArgsConstructor
@@ -40,7 +47,7 @@ public class DonationRecord {
     private UUID id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "blood_request_id", nullable = false, unique = true)
+    @JoinColumn(name = "blood_request_id", nullable = false)
     private BloodRequest request;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)

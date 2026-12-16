@@ -6,6 +6,7 @@ import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.documents.Donor
 import com.bd.blooddonorfinder.payload.response.RestApiResponse;
 import com.bd.blooddonorfinder.modules.geosearch.application.service.es.UserElasticSearchService;
 import com.bd.blooddonorfinder.shared.utils.Utils;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -66,5 +67,30 @@ public class UserElasticSearchController {
             log.error("Error while searching user from elastic", e);
         }
         return ResponseEntity.status(restApiResponse.getStatus()).body(restApiResponse);
+    }
+
+    /**
+     * ADMIN-ONLY: Re-indexes all donors from PostgreSQL to Elasticsearch.
+     * This syncs ES with the source of truth, ensuring all fields (including isAvailable,
+     * geoUpdatedAt) are properly indexed.
+     */
+    @PreAuthorize("hasRole('SYSTEM_ADMIN')")
+    @PostMapping("/reindex")
+    @Operation(summary = "Re-index all donors", description = "Re-indexes all donors from PostgreSQL to Elasticsearch")
+    public ResponseEntity<RestApiResponse<java.util.Map<String, Object>>> reindexAllDonors() {
+        log.info("Admin triggered full donor re-index");
+        try {
+            int count = userElasticSearchService.reindexAllDonors();
+            java.util.Map<String, Object> result = java.util.Map.of(
+                    "message", "Re-index completed successfully",
+                    "donorsReindexed", count
+            );
+            return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, result));
+        } catch (Exception e) {
+            log.error("Error during donor re-index", e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Utils.buildErrorRestResponse(HttpStatus.INTERNAL_SERVER_ERROR,
+                            "REINDEX_FAILED", "Failed to re-index donors: " + e.getMessage()));
+        }
     }
 }

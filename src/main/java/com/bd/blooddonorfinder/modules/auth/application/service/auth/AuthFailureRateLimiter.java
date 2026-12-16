@@ -1,6 +1,7 @@
 package com.bd.blooddonorfinder.modules.auth.application.service.auth;
 
 import com.bd.blooddonorfinder.shared.exception.RateLimitExceededException;
+import com.bd.blooddonorfinder.shared.ratelimit.RateLimiter;
 import com.bd.blooddonorfinder.shared.utils.HashUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -28,14 +29,17 @@ public class AuthFailureRateLimiter {
     private static final String KEY_PREFIX = "auth:failure:";
 
     private final StringRedisTemplate redisTemplate;
+    private final RateLimiter rateLimiter;
     private final int maxAttempts;
     private final Duration window;
 
     public AuthFailureRateLimiter(
             StringRedisTemplate redisTemplate,
+            RateLimiter rateLimiter,
             @Value("${security.auth.failure.max-attempts:10}") int maxAttempts,
             @Value("${security.auth.failure.window-minutes:5}") long windowMinutes) {
         this.redisTemplate = redisTemplate;
+        this.rateLimiter = rateLimiter;
         this.maxAttempts = maxAttempts;
         this.window = Duration.ofMinutes(windowMinutes);
     }
@@ -50,11 +54,7 @@ public class AuthFailureRateLimiter {
     }
 
     public void recordFailure(String scope, String clientIp, String subject) {
-        String key = generateKey(scope, clientIp, subject);
-        Long count = redisTemplate.opsForValue().increment(key);
-        if (count != null && count == 1L) {
-            redisTemplate.expire(key, window);
-        }
+        rateLimiter.hit(generateKey(scope, clientIp, subject), window);
     }
 
     private long current(String key) {

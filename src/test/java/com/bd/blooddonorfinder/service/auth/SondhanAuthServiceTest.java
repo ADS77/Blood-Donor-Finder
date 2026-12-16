@@ -9,6 +9,7 @@ import com.bd.blooddonorfinder.modules.auth.application.service.auth.TokenStorag
 import com.bd.blooddonorfinder.modules.auth.application.service.otp.OtpIssuanceService;
 import com.bd.blooddonorfinder.modules.auth.domain.model.OtpPurpose;
 import com.bd.blooddonorfinder.modules.auth.domain.model.TokenType;
+import com.bd.blooddonorfinder.modules.user.application.service.RegistrationService;
 import com.bd.blooddonorfinder.modules.user.application.service.UserService;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.payload.enums.LoginIdentifierType;
@@ -80,6 +81,8 @@ class SondhanAuthServiceTest {
     private TokenStorageService tokenStorageService;
     @Mock
     private AuthFailureRateLimiter authFailureRateLimiter;
+    @Mock
+    private RegistrationService registrationService;
 
     private SondhanAuthService authService;
     private SondhanClientContext clientContext;
@@ -96,7 +99,8 @@ class SondhanAuthServiceTest {
                 auditService,
                 tokenProvider,
                 tokenStorageService,
-                authFailureRateLimiter);
+                authFailureRateLimiter,
+                registrationService);
         clientContext = SondhanClientContext.builder()
                 .ipAddress(IP)
                 .userAgent(USER_AGENT)
@@ -172,23 +176,34 @@ class SondhanAuthServiceTest {
 
     @Test
     void verifyOtp_shouldScopeFailuresByIpUserAndPurpose() {
-        User user = activeUser();
-        VerifyOtpRequest request = new VerifyOtpRequest();
-        request.setUserId(user.getId());
-        request.setOtp("123456");
-        request.setPurpose("LOGIN");
+        User user = registrationUser();
+        VerifyOtpRequest request = verifyOtpRequest(user.getId(), "REGISTER");
 
         when(userService.findById(user.getId())).thenReturn(user);
         doThrow(new InvalidOtpException(ErrorCode.INVALID_OTP, "Invalid OTP"))
-                .when(otpService).verifyOtp(user, "123456", OtpPurpose.LOGIN);
+                .when(otpService).verifyOtp(user, "123456", OtpPurpose.REGISTER);
 
         assertThrows(InvalidOtpException.class,
                 () -> authService.verifyOtp(clientContext, request));
 
         verify(authFailureRateLimiter).checkAllowed(
-                "verify-otp:LOGIN", IP, user.getId().toString());
+                "verify-otp:REGISTER", IP, user.getId().toString());
         verify(authFailureRateLimiter).recordFailure(
-                "verify-otp:LOGIN", IP, user.getId().toString());
+                "verify-otp:REGISTER", IP, user.getId().toString());
+    }
+
+    @Test
+    void loginCode_shouldNeverReplaceThePassword() {
+        // SECURITY: user ids are visible to other users, so a LOGIN code asked
+        // for by id must neither be sent nor accepted.
+        UUID userId = UUID.randomUUID();
+
+        assertThrows(InvalidOtpPurposeException.class,
+                () -> authService.resendOtp(clientContext, resendOtpRequest(userId, "LOGIN")));
+        assertThrows(InvalidOtpPurposeException.class,
+                () -> authService.verifyOtp(clientContext, verifyOtpRequest(userId, "LOGIN")));
+
+        verifyNoInteractions(otpIssuanceService, otpService, userService);
     }
 
     @Test
@@ -246,7 +261,6 @@ class SondhanAuthServiceTest {
         User user = registrationUser();
         VerifyOtpRequest request = verifyOtpRequest(user.getId(), "PASSWORD_RESET");
 
-        when(userService.findById(user.getId())).thenReturn(user);
 
         InvalidOtpPurposeException exception = assertThrows(InvalidOtpPurposeException.class,
                 () -> authService.verifyOtp(clientContext, request));
@@ -328,23 +342,9 @@ class SondhanAuthServiceTest {
     }
 
     @Test
-    void resendOtp_shouldRejectUnverifiedLogin() {
-        User user = registrationUser();
-        ResendOtpRequest request = resendOtpRequest(user.getId(), "LOGIN");
-        when(userService.findOptionalById(user.getId())).thenReturn(Optional.of(user));
-
-        AuthException exception = assertThrows(AuthException.class,
-                () -> authService.resendOtp(clientContext, request));
-
-        assertEquals(ErrorCode.USER_NOT_VERIFIED, exception.getErrorCode());
-        verifyNoInteractions(otpIssuanceService);
-    }
-
-    @Test
     void resendOtp_shouldRejectUnsupportedPurpose() {
         User user = registrationUser();
         ResendOtpRequest request = resendOtpRequest(user.getId(), "PASSWORD_RESET");
-        when(userService.findOptionalById(user.getId())).thenReturn(Optional.of(user));
 
         InvalidOtpPurposeException exception = assertThrows(InvalidOtpPurposeException.class,
                 () -> authService.resendOtp(clientContext, request));

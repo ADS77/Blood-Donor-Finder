@@ -51,11 +51,41 @@ public class GlobalExceptionHandler {
         return buildErrorResponse(status, ex.getErrorCode().name(), ex.getMessage(), request);
     }
 
+    @ExceptionHandler(UserNotVerifiedException.class)
+    public ResponseEntity<ApiErrorResponse> handleUserNotVerified(
+            UserNotVerifiedException ex, HttpServletRequest request) {
+        ApiErrorResponse error = ApiErrorResponse.of(HttpStatus.FORBIDDEN.value(),
+                ex.getErrorCode().name(), ex.getMessage(), request.getRequestURI());
+        error.setUserId(ex.getUserId());
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error);
+    }
+
     @ExceptionHandler(UserNotFoundException.class)
     public ResponseEntity<ApiErrorResponse> handleUserNotFound(
             UserNotFoundException ex, HttpServletRequest request) {
         return buildErrorResponse(HttpStatus.NOT_FOUND, "USER_NOT_FOUND",
                 "User not found", request);
+    }
+
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleResourceNotFound(
+            ResourceNotFoundException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.NOT_FOUND, "RESOURCE_NOT_FOUND",
+                ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(AccessNotAllowedException.class)
+    public ResponseEntity<ApiErrorResponse> handleAccessNotAllowed(
+            AccessNotAllowedException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.FORBIDDEN, "ACCESS_DENIED",
+                ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(InvalidOperationException.class)
+    public ResponseEntity<ApiErrorResponse> handleInvalidOperation(
+            InvalidOperationException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.BAD_REQUEST, "INVALID_OPERATION",
+                ex.getMessage(), request);
     }
 
     /**

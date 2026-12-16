@@ -1,7 +1,14 @@
 package com.bd.blooddonorfinder.modules.notification.adapter.out.fcm.push;
 
 import com.bd.blooddonorfinder.modules.notification.domain.model.NotificationType;
+import com.bd.blooddonorfinder.shared.domain.BloodGroup;
 
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.Arrays;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -9,6 +16,10 @@ import java.util.Map;
  * is unit-testable and reusable by the FCM sender.
  */
 final class PushMessages {
+
+    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter
+            .ofPattern("d MMM 'at' h:mm a", Locale.ENGLISH)
+            .withZone(ZoneId.of("Asia/Dhaka"));
 
     private PushMessages() {
     }
@@ -28,13 +39,24 @@ final class PushMessages {
             case DONATION_DISPUTED -> "Donation completion disputed";
             case URGENT_REQUEST_ALERT -> urgentTitle(payload);
             case DOCUMENT_VERIFIED -> "Your document was verified ✅";
+            case INVITATION_RECEIVED -> "You're invited to donate blood 🩸";
+            case INVITATION_DECLINED -> "Invitation declined";
+            case INVITATION_EXPIRED -> "Invitation expired";
+            case DONOR_QUESTION -> name(payload, "donorName") + " has a question";
+            case QUESTION_ANSWERED -> name(payload, "requesterName") + " answered your question";
+            case DONATION_SCHEDULED -> "Donation scheduled 📅";
+            case DONATION_REMINDER -> "Donation reminder";
+            case REQUEST_EXPIRED -> "Blood request expired";
+            case REQUEST_CLOSED -> "Donation no longer needed";
+            case DONOR_WITHDREW -> "Donor withdrew";
+            case DISPUTE_RESOLVED -> "Dispute resolved";
         };
     }
 
     static String body(NotificationType type, Map<String, Object> payload) {
         return switch (type) {
             case OTP -> "Your verification code: " + str(payload, "code", "XXXXXX");
-            case DONOR_ALERT -> str(payload, "bloodGroup", "Blood") + " needed in your area.";
+            case DONOR_ALERT -> bloodGroup(payload, "Blood") + " needed in your area.";
             case DIGEST -> "You have " + str(payload, "count", "new") + " unread notifications.";
             case GENERAL -> str(payload, "message", "You have a new notification.");
             case CHAT_MESSAGE -> str(payload, "preview", "Tap to open the chat.");
@@ -45,16 +67,70 @@ final class PushMessages {
             case DONATION_COMPLETED -> "Please approve the donation so the donor gets credit.";
             case DONATION_APPROVED -> "Your donation count and rating have been updated.";
             case DONATION_DISPUTED -> "The requester reported an issue — please resolve it in the app.";
-            case URGENT_REQUEST_ALERT -> str(payload, "bloodGroup", "Blood") + " urgently needed"
+            case URGENT_REQUEST_ALERT -> bloodGroup(payload, "Blood")
+                    + ("ROUTINE".equals(payload.get("urgency")) ? " needed" : " urgently needed")
                     + (payload.get("distanceKm") != null ? " ~" + payload.get("distanceKm") + " km away" : "");
             case DOCUMENT_VERIFIED -> "You are now a verified donor — you'll surface higher in searches.";
+            case INVITATION_RECEIVED -> name(payload, "requesterName") + " needs "
+                    + bloodGroup(payload, "blood") + " — tap to view details.";
+            case INVITATION_DECLINED -> name(payload, "donorName")
+                    + " declined your invitation" + declineReason(payload) + ".";
+            case INVITATION_EXPIRED -> "Your invitation to " + name(payload, "donorName")
+                    + " expired without a response.";
+            case DONOR_QUESTION -> str(payload, "question", "Tap to reply.");
+            case QUESTION_ANSWERED -> str(payload, "answer", "Tap to see the answer.");
+            case DONATION_SCHEDULED -> "Donation scheduled for " + time(payload, "scheduledTime")
+                    + " at " + str(payload, "locationName", "the agreed location") + ".";
+            case DONATION_REMINDER -> "Your donation with " + name(payload, "otherPartyName")
+                    + " is scheduled for " + time(payload, "scheduledTime") + ". Don't forget!";
+            case REQUEST_EXPIRED -> "Your blood request for " + bloodGroup(payload, "blood")
+                    + " expired. Create a new request if still needed.";
+            case REQUEST_CLOSED -> "EXPIRED".equals(payload.get("reason"))
+                    ? "The blood request from " + name(payload, "requesterName") + " that you accepted has expired."
+                    : name(payload, "requesterName") + " cancelled the blood request you accepted.";
+            case DONOR_WITHDREW -> name(payload, "donorName")
+                    + " withdrew from your request" + withdrawReason(payload) + ".";
+            case DISPUTE_RESOLVED -> "The dispute for your donation has been resolved by admin.";
         };
+    }
+
+    private static String declineReason(Map<String, Object> payload) {
+        String reason = str(payload, "reason", "");
+        return reason.isBlank() ? "" : " (" + reason + ")";
+    }
+
+    private static String withdrawReason(Map<String, Object> payload) {
+        String reason = str(payload, "reason", "");
+        return reason.isBlank() ? "" : " — " + reason;
     }
 
     private static String urgentTitle(Map<String, Object> payload) {
         String urgency = str(payload, "urgency", "");
+        if ("ROUTINE".equals(urgency)) {
+            return bloodGroup(payload, "Blood") + " needed near you";
+        }
         String prefix = "CRITICAL".equals(urgency) ? "🚨 CRITICAL" : "Urgent";
-        return prefix + ": " + str(payload, "bloodGroup", "blood") + " needed";
+        return prefix + ": " + bloodGroup(payload, "blood") + " needed";
+    }
+
+    /** "O+" rather than the enum name the payload carries. */
+    private static String bloodGroup(Map<String, Object> payload, String fallback) {
+        String name = str(payload, "bloodGroup", fallback);
+        return Arrays.stream(BloodGroup.values())
+                .filter(group -> group.name().equals(name))
+                .map(BloodGroup::getDisplayName)
+                .findFirst()
+                .orElse(name);
+    }
+
+    /** Payload times are ISO instants; people read them in local time. */
+    private static String time(Map<String, Object> payload, String key) {
+        String value = str(payload, key, "soon");
+        try {
+            return TIME_FORMAT.format(Instant.parse(value));
+        } catch (DateTimeParseException e) {
+            return value;
+        }
     }
 
     private static String str(Map<String, Object> payload, String key, String fallback) {

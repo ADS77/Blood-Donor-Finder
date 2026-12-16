@@ -1,10 +1,12 @@
 package com.bd.blooddonorfinder.modules.chat.application.service;
 
+import com.bd.blooddonorfinder.shared.utils.AfterCommit;
+import com.bd.blooddonorfinder.shared.messaging.producer.GenericKafkaEventProducer;
+import com.bd.blooddonorfinder.shared.messaging.model.events.ChatMessageSentEvent;
 import com.bd.blooddonorfinder.modules.chat.application.dto.ChatMessageDto;
 import com.bd.blooddonorfinder.modules.chat.application.dto.ShareHospitalRequest;
 import com.bd.blooddonorfinder.modules.chat.application.dto.ShareLocationRequest;
 import com.bd.blooddonorfinder.modules.chat.application.service.chat.ChatPushService;
-import com.bd.blooddonorfinder.modules.chat.domain.model.ChatStatus;
 import com.bd.blooddonorfinder.modules.chat.domain.model.chat.Chat;
 import com.bd.blooddonorfinder.modules.chat.domain.model.chat.ChatMessage;
 import com.bd.blooddonorfinder.modules.chat.domain.model.chat.MessageType;
@@ -39,6 +41,8 @@ public class ChatSharingService {
     private final ChatMessageRepository chatMessageRepository;
     private final ChatPushService pushService;
     private final PiiTokenizer piiTokenizer;
+    private final ChatWriteGuard writeGuard;
+    private final GenericKafkaEventProducer eventProducer;
 
     /**
      * Share a static location pin in chat.
@@ -46,7 +50,7 @@ public class ChatSharingService {
     @Transactional
     public ChatMessageDto shareLocation(UUID chatId, UUID senderId, ShareLocationRequest request) {
         Chat chat = requireParticipant(chatId, senderId);
-        requireActiveChat(chat);
+        writeGuard.requireWritable(chat);
 
         Map<String, Object> metadata = new HashMap<>();
         metadata.put("latitude", request.getLatitude());
@@ -66,7 +70,7 @@ public class ChatSharingService {
         message = chatMessageRepository.save(message);
 
         ChatMessageDto dto = toDto(message);
-        pushToRecipient(chat, senderId, dto);
+        deliver(chat, message, dto, body);
 
         log.info("Location shared in chat={} by user={}", chatId, senderId);
         return dto;
@@ -78,7 +82,7 @@ public class ChatSharingService {
     @Transactional
     public ChatMessageDto shareHospital(UUID chatId, UUID senderId, ShareHospitalRequest request) {
         Chat chat = requireParticipant(chatId, senderId);
-        requireActiveChat(chat);
+        writeGuard.requireWritable(chat);
 
         Map<String, Object> metadata = new HashMap<>();
         metadata.put("name", request.getName());
@@ -102,7 +106,7 @@ public class ChatSharingService {
         message = chatMessageRepository.save(message);
 
         ChatMessageDto dto = toDto(message);
-        pushToRecipient(chat, senderId, dto);
+        deliver(chat, message, dto, body);
 
         log.info("Hospital info shared in chat={} by user={}", chatId, senderId);
         return dto;
@@ -114,7 +118,7 @@ public class ChatSharingService {
     @Transactional
     public ChatMessageDto shareContact(UUID chatId, UUID senderId) {
         Chat chat = requireParticipant(chatId, senderId);
-        requireActiveChat(chat);
+        writeGuard.requireWritable(chat);
 
         User sender = chat.getDonor().getId().equals(senderId) ? chat.getDonor() : chat.getRequester();
 
@@ -138,7 +142,8 @@ public class ChatSharingService {
         message = chatMessageRepository.save(message);
 
         ChatMessageDto dto = toDto(message);
-        pushToRecipient(chat, senderId, dto);
+        // The number stays in the chat: notifications end up on lock screens and in emails
+        deliver(chat, message, dto, "Shared their phone number");
 
         log.info("Contact revealed in chat={} by user={}", chatId, senderId);
         return dto;
@@ -154,10 +159,14 @@ public class ChatSharingService {
         return message;
     }
 
-    private void pushToRecipient(Chat chat, UUID senderId, ChatMessageDto dto) {
-        UUID recipientId = chat.getRequester().getId().equals(senderId)
+    private void deliver(Chat chat, ChatMessage message, ChatMessageDto dto, String preview) {
+        User sender = message.getSender();
+        UUID recipientId = chat.getRequester().getId().equals(sender.getId())
                 ? chat.getDonor().getId() : chat.getRequester().getId();
         pushService.pushAfterCommit(recipientId, CHAT_MESSAGES_DESTINATION, dto);
+        ChatMessageSentEvent event = ChatMessageSentEvent.of(chat.getId(), message.getId(),
+                sender.getId(), sender.getFirstName(), recipientId, preview);
+        AfterCommit.run(() -> eventProducer.publishEvent(event));
     }
 
     private Chat requireParticipant(UUID chatId, UUID callerId) {
@@ -168,12 +177,6 @@ public class ChatSharingService {
             throw new AuthException(ErrorCode.CHAT_FORBIDDEN, "Chat not found");
         }
         return chat;
-    }
-
-    private void requireActiveChat(Chat chat) {
-        if (!ChatStatus.ACTIVE.equals(chat.getStatus())) {
-            throw new AuthException(ErrorCode.CHAT_FORBIDDEN, "This chat is closed");
-        }
     }
 
     private ChatMessageDto toDto(ChatMessage message) {

@@ -45,17 +45,19 @@ public class ChatController {
      * UI's chat option after accept: the request state machine has already
      * finished, and the chat state machine starts here — only if the user
      * chooses to talk. Idempotent; safe to call from either participant.
+     * The requester passes {@code donorId} to choose one of several donors.
      */
     @PreAuthorize("@authz.isAuthenticated(authentication)")
     @PostMapping("/requests/{requestId}")
     public ResponseEntity<RestApiResponse<ChatSummaryDto>> openChat(
             @PathVariable UUID requestId,
+            @RequestParam(value = "donorId", required = false) UUID donorId,
             Authentication authentication) {
         UUID callerId = requireCaller(authentication);
         if (callerId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        ChatSummaryDto chat = chatService.openChat(requestId, callerId);
+        ChatSummaryDto chat = chatService.openChat(requestId, callerId, donorId);
         return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, "Chat ready", chat));
     }
 

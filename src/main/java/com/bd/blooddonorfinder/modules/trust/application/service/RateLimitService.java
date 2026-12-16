@@ -29,6 +29,12 @@ public class RateLimitService {
 
     @Transactional
     public boolean checkAndIncrementRateLimit(UUID userId, RateLimitAction action) {
+        return tryConsume(userId, action, 1);
+    }
+
+    /** Counts {@code amount} actions at once, or none of them when they don't all fit in the window. */
+    @Transactional
+    public boolean tryConsume(UUID userId, RateLimitAction action, int amount) {
         RateLimitConfig config = configRepository.findById(action)
                 .orElseThrow(() -> new RuntimeException("Rate limit config not found for " + action));
 
@@ -38,14 +44,15 @@ public class RateLimitService {
 
         Instant now = Instant.now();
         Optional<RateLimitTracker> trackerOpt = trackerRepository.findActiveWindow(userId, action, now);
+        int used = trackerOpt.map(RateLimitTracker::getActionCount).orElse(0);
+        if (used + amount > config.getMaxCount()) {
+            log.warn("Rate limit exceeded for user {} action {}", userId, action);
+            return false;
+        }
 
         if (trackerOpt.isPresent()) {
             RateLimitTracker tracker = trackerOpt.get();
-            if (tracker.isLimitExceeded(config.getMaxCount())) {
-                log.warn("Rate limit exceeded for user {} action {}", userId, action);
-                return false;
-            }
-            tracker.incrementCount();
+            tracker.incrementCount(amount);
             trackerRepository.save(tracker);
         } else {
             // Create new window
@@ -58,7 +65,7 @@ public class RateLimitService {
             RateLimitTracker tracker = new RateLimitTracker();
             tracker.setUser(user);
             tracker.setActionType(action);
-            tracker.setActionCount(1);
+            tracker.setActionCount(amount);
             tracker.setWindowStart(windowStart);
             tracker.setWindowEnd(windowEnd);
             trackerRepository.save(tracker);

@@ -24,10 +24,6 @@ public class PasswordResetToken {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "otp_code_id", nullable = false)
-    private OtpCode otpCode;
-
     @Column(name = "token_hash", nullable = false, unique = true, length = 64)
     private String tokenHash;
 

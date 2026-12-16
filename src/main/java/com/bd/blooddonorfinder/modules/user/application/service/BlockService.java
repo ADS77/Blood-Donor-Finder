@@ -1,5 +1,9 @@
 package com.bd.blooddonorfinder.modules.user.application.service;
 
+import com.bd.blooddonorfinder.shared.exception.ResourceNotFoundException;
+import com.bd.blooddonorfinder.shared.exception.InvalidOperationException;
+import java.util.HashSet;
+import java.util.Set;
 import com.bd.blooddonorfinder.modules.user.application.dto.BlockedUserDto;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.modules.user.domain.model.UserBlock;
@@ -28,17 +32,17 @@ public class BlockService {
     @Transactional
     public void blockUser(UUID blockerUserId, UUID blockedUserId, String reason) {
         if (blockerUserId.equals(blockedUserId)) {
-            throw new RuntimeException("Cannot block yourself");
+            throw new InvalidOperationException("You can't block yourself");
         }
 
         if (blockRepository.existsByBlockerUserIdAndBlockedUserId(blockerUserId, blockedUserId)) {
-            throw new RuntimeException("User already blocked");
+            return; // blocking twice changes nothing
         }
 
         User blocker = userRepository.findById(blockerUserId)
-                .orElseThrow(() -> new RuntimeException("Blocker user not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User", blockerUserId));
         User blocked = userRepository.findById(blockedUserId)
-                .orElseThrow(() -> new RuntimeException("User to block not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User", blockedUserId));
 
         UserBlock userBlock = UserBlock.of(blocker, blocked, reason);
         blockRepository.save(userBlock);
@@ -69,9 +73,18 @@ public class BlockService {
                 .collect(Collectors.toList());
     }
 
+    /** A block works both ways: neither person can reach the other. */
     @Transactional(readOnly = true)
-    public boolean isBlocked(UUID blockerUserId, UUID blockedUserId) {
-        return blockRepository.existsByBlockerUserIdAndBlockedUserId(blockerUserId, blockedUserId);
+    public boolean isBlockedBetween(UUID userId, UUID otherId) {
+        return blockRepository.existsBetween(userId, otherId);
+    }
+
+    /** Everyone this user blocked or was blocked by. */
+    @Transactional(readOnly = true)
+    public Set<UUID> findBlockedEitherWay(UUID userId) {
+        Set<UUID> blocked = new HashSet<>(blockRepository.findIdsBlockedBy(userId));
+        blocked.addAll(blockRepository.findIdsBlocking(userId));
+        return Set.copyOf(blocked);
     }
 
     private BlockedUserDto toDto(UserBlock userBlock) {
@@ -79,9 +92,14 @@ public class BlockService {
         return new BlockedUserDto(
                 userBlock.getId(),
                 blocked.getId(),
-                blocked.getFirstName() + " " + blocked.getLastName(),
+                displayName(blocked),
                 blocked.getImageUrl(),
                 userBlock.getCreatedAt()
         );
+    }
+
+    private static String displayName(User user) {
+        String name = user.publicName();
+        return name.isEmpty() ? "Unknown" : name;
     }
 }

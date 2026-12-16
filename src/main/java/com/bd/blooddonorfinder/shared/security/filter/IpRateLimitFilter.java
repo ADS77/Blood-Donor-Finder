@@ -1,6 +1,7 @@
 package com.bd.blooddonorfinder.shared.security.filter;
 
 import com.bd.blooddonorfinder.payload.response.ApiErrorResponse;
+import com.bd.blooddonorfinder.shared.ratelimit.RateLimiter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import jakarta.servlet.FilterChain;
@@ -8,13 +9,12 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.lang.NonNull;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
 
 /**
  * Per-IP rate limiter for the public API surface (auth and search endpoints).
@@ -25,20 +25,21 @@ import java.util.concurrent.TimeUnit;
 public class IpRateLimitFilter extends OncePerRequestFilter {
 
     private static final String KEY_PREFIX = "ratelimit:";
+    private static final Duration WINDOW = Duration.ofMinutes(1);
     private static final String BUCKET_AUTH = "auth";
     private static final String BUCKET_SEARCH = "search";
 
-    private final StringRedisTemplate redisTemplate;
+    private final RateLimiter rateLimiter;
     private final boolean enabled;
     private final int authLimitPerMinute;
     private final int searchLimitPerMinute;
     private final ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
 
-    public IpRateLimitFilter(StringRedisTemplate redisTemplate,
+    public IpRateLimitFilter(RateLimiter rateLimiter,
                              boolean enabled,
                              int authLimitPerMinute,
                              int searchLimitPerMinute) {
-        this.redisTemplate = redisTemplate;
+        this.rateLimiter = rateLimiter;
         this.enabled = enabled;
         this.authLimitPerMinute = authLimitPerMinute;
         this.searchLimitPerMinute = searchLimitPerMinute;
@@ -65,12 +66,8 @@ public class IpRateLimitFilter extends OncePerRequestFilter {
 
         try {
             String key = KEY_PREFIX + bucket + ":" + clientIp;
-            Long count = redisTemplate.opsForValue().increment(key);
-            if (count != null && count == 1L) {
-                redisTemplate.expire(key, 1, TimeUnit.MINUTES);
-            }
-            if (count != null && count > limit) {
-                log.warn("Rate limit exceeded: ip={} bucket={} count={}/{}", clientIp, bucket, count, limit);
+            if (!rateLimiter.tryAcquire(key, limit, WINDOW)) {
+                log.warn("Rate limit exceeded: ip={} bucket={} limit={}", clientIp, bucket, limit);
                 sendTooManyRequests(response, limit);
                 return;
             }

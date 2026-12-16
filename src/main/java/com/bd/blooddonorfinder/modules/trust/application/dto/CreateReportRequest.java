@@ -1,6 +1,8 @@
 package com.bd.blooddonorfinder.modules.trust.application.dto;
 
-import jakarta.validation.constraints.NotBlank;
+import com.bd.blooddonorfinder.modules.trust.domain.model.ReportCategory;
+import com.bd.blooddonorfinder.modules.trust.domain.model.ReportEntityType;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -14,18 +16,17 @@ import java.util.UUID;
 @NoArgsConstructor
 @AllArgsConstructor
 public class CreateReportRequest {
-    @NotBlank
-    private String reportedEntityType;
+    @NotNull
+    private ReportEntityType reportedEntityType;
 
     @NotNull
     private UUID reportedEntityId;
 
     private UUID reportedUserId;
 
-    @NotBlank
-    private String category;
+    @NotNull
+    private ReportCategory category;
 
+    @Size(max = 1000)
     private String description;
-
-    private Integer priority = 1;
 }

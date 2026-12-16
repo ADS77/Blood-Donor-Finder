@@ -29,22 +29,13 @@ public class KafkaTopicRegistry {
         log.debug("Registering topic with name : {}", topicName);
         return new TopicType(
                 topicNamingStrategy.main(topicName),
-                topicNamingStrategy.retry(topicName),
                 topicNamingStrategy.dlq(topicName)
         );
     }
 
-  /*  private void register(String eventType, String mainTopic, String retryTopic, String dlqTopic){
-        topicMap.put(eventType, new TopicType(mainTopic,retryTopic, dlqTopic));
-    }*/
-
     public String getMainTopicToPublishEvent(String eventType) {
         log.debug("Came to publish event in main topic named : {}", eventType);
         return resolve(eventType).getMainTopic();
-    }
-
-    public String getRetryTopicToPublishEvent(String eventType) {
-       return resolve(eventType).getRetryTopic();
     }
 
     public String getDlqTopicToPublishEvent(String eventType) {

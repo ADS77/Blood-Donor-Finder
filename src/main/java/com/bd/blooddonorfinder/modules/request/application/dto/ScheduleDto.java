@@ -17,6 +17,10 @@ import java.util.UUID;
 @AllArgsConstructor
 public class ScheduleDto {
     private UUID id;
+
+    /** Donor ID - required when donor is scheduling their own donation */
+    private UUID donorId;
+
     @NotNull
     @Future
     private Instant scheduledTime;

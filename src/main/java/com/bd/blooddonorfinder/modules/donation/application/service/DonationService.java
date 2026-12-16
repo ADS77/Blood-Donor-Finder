@@ -15,15 +15,17 @@ import java.util.UUID;
  *   ACCEPTED ──(donor completes)──► PENDING_APPROVAL ──(requester approves)──► FULFILLED
  *                                            └──(requester disputes)──► DISPUTED
  * </pre>
+ * With several donors, approval returns the request to ACCEPTED (or PENDING if a
+ * donor is missing) until every unit is donated; only then is it FULFILLED.
  * Approval writes an immutable donation_record and bumps the donor's
  * donation count and rating in the same transaction.
  */
 public interface DonationService {
 
-    /** Donor (the accepted one) marks the donation as done → PENDING_APPROVAL. */
+    /** A donor who accepted marks the donation as done → PENDING_APPROVAL. */
     DonationDto markComplete(UUID donorId, UUID requestId, DonationCompleteRequest request);
 
-    /** Requester approves (optionally rates) → FULFILLED + counters + close chat. */
+    /** Requester approves (optionally rates) → counters + record; FULFILLED after the last unit. */
     DonationDto approve(UUID requesterId, UUID requestId, DonationApprovalRequest request);
 
     /** Requester rejects the completion claim → DISPUTED, donor is notified. */
@@ -41,7 +43,8 @@ public interface DonationService {
     /**
      * Admin adjudication of a DISPUTED completion claim. {@code approve=true}
      * grants the donation (counters + record + chat close); {@code false}
-     * cancels the request. Both notify the donor.
+     * removes the donor, or cancels the request if nobody else is involved.
+     * Both notify the donor.
      */
     DonationDto adminResolve(UUID requestId, boolean approve, String note);
 

@@ -26,4 +26,17 @@ public class InvitationDto {
     private Instant invitedAt;
     private Instant respondedAt;
     private Instant expiresAt;
+
+    // Blood request details needed by mobile app
+    private String bloodGroup;
+    private String urgency;
+    private Integer requiredQuantity;
+    private String hospitalName;
+    private String city;
+    private String district;
+    private Double approxDistanceKm;
+    private Instant createdAt;
+
+    /** What the donor last asked before answering, with the requester's reply once there is one. */
+    private DonorQuestionDto latestQuestion;
 }

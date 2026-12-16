@@ -16,19 +16,23 @@ import java.util.UUID;
 public interface ChatService {
 
     /**
-     * Opens the conversation attached to an accepted request, returning the
-     * existing chat when one already exists. Either the requester or the
-     * accepted donor may call it; the request must currently allow chat.
-     * Creating the chat notifies and pushes to the other participant.
+     * Opens the private conversation between the requester and one donor,
+     * returning the existing chat when there is one. A donor always gets their
+     * own; the requester picks the donor with {@code donorId}, or gets the
+     * request's current donor when it is null. Creating the chat notifies and
+     * pushes to the other participant.
      */
-    ChatSummaryDto openChat(UUID requestId, UUID callerId);
+    ChatSummaryDto openChat(UUID requestId, UUID callerId, UUID donorId);
 
     /**
-     * Closes the active chat for a request, if any. Called by the donation
-     * state machine on completion so chat rows are never mutated outside this
-     * service.
+     * Closes every active chat of a request. Called when the request is
+     * fulfilled, cancelled or expired, so chat rows are never mutated outside
+     * this service. Closed chats stay readable.
      */
-    void closeChatForRequest(UUID requestId);
+    void closeChatsForRequest(UUID requestId);
+
+    /** Closes one donor's chat, if there is one, because they left the request. */
+    void closeChat(UUID requestId, UUID donorId);
 
     List<ChatSummaryDto> getMyChats(UUID userId);
 

@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.modules.chat.application.service;
 
+import com.bd.blooddonorfinder.shared.ratelimit.RateLimiter;
+import com.bd.blooddonorfinder.shared.utils.AfterCommit;
 import com.bd.blooddonorfinder.shared.exception.AuthException;
 import com.bd.blooddonorfinder.shared.exception.RateLimitExceededException;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
@@ -15,6 +17,7 @@ import com.bd.blooddonorfinder.modules.notification.application.service.Notifica
 import com.bd.blooddonorfinder.modules.chat.application.dto.ChatMessageDto;
 import com.bd.blooddonorfinder.modules.chat.application.dto.ChatMessagesResponse;
 import com.bd.blooddonorfinder.modules.chat.application.dto.ChatSummaryDto;
+import com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus;
 import com.bd.blooddonorfinder.modules.request.domain.repository.BloodRequestRepository;
 import com.bd.blooddonorfinder.modules.chat.domain.repository.ChatMessageRepository;
 import com.bd.blooddonorfinder.modules.chat.domain.repository.ChatRepository;
@@ -22,11 +25,8 @@ import com.bd.blooddonorfinder.modules.chat.application.service.chat.ChatPushSer
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -43,6 +43,7 @@ import java.util.UUID;
 public class ChatServiceImpl implements ChatService {
 
     private static final String SEND_RATE_KEY = "chat:rl:%s";
+    private static final Duration SEND_RATE_WINDOW = Duration.ofMinutes(1);
     private static final int MAX_PAGE_SIZE = 100;
     private static final String CHAT_EVENTS_DESTINATION = "/queue/chat-events";
     private static final String CHAT_MESSAGES_DESTINATION = "/queue/chat";
@@ -53,7 +54,8 @@ public class ChatServiceImpl implements ChatService {
     private final ChatPushService pushService;
     private final NotificationService notificationService;
     private final GenericKafkaEventProducer eventProducer;
-    private final StringRedisTemplate redisTemplate;
+    private final RateLimiter rateLimiter;
+    private final ChatWriteGuard writeGuard;
 
     @Value("${app.chat.send.rate-limit-per-minute:30}")
     private int sendRateLimitPerMinute;
@@ -64,90 +66,114 @@ public class ChatServiceImpl implements ChatService {
                            ChatPushService pushService,
                            NotificationService notificationService,
                            GenericKafkaEventProducer eventProducer,
-                           StringRedisTemplate redisTemplate) {
+                           RateLimiter rateLimiter,
+                           ChatWriteGuard writeGuard) {
         this.chatRepository = chatRepository;
         this.chatMessageRepository = chatMessageRepository;
         this.bloodRequestRepository = bloodRequestRepository;
         this.pushService = pushService;
         this.notificationService = notificationService;
         this.eventProducer = eventProducer;
-        this.redisTemplate = redisTemplate;
+        this.rateLimiter = rateLimiter;
+        this.writeGuard = writeGuard;
     }
 
     @Override
     @Transactional
-    public ChatSummaryDto openChat(UUID requestId, UUID callerId) {
+    public ChatSummaryDto openChat(UUID requestId, UUID callerId, UUID donorId) {
         BloodRequest request = bloodRequestRepository.findWithParticipantsById(requestId)
                 .orElseThrow(() -> new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found"));
-
-        UUID requesterId = request.getRequester().getId();
-        UUID acceptedDonorId = request.getAcceptedDonor() != null
-                ? request.getAcceptedDonor().getId() : null;
-        boolean callerIsRequester = requesterId.equals(callerId);
-        boolean callerIsDonor = callerId.equals(acceptedDonorId);
-        if (!callerIsRequester && !callerIsDonor) {
-            // IDOR guard: non-participants cannot even learn that the request exists
-            log.warn("Non-participant {} attempted to open chat for request {}", callerId, requestId);
-            throw new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found");
-        }
+        UUID chatDonorId = resolveDonor(request, callerId, donorId);
 
         // Opening is idempotent: an existing conversation is always returned,
         // even if the request has since reached a terminal state.
-        Chat existing = chatRepository.findByRequestId(requestId).orElse(null);
+        Chat existing = chatRepository.findByRequestIdAndDonorId(requestId, chatDonorId).orElse(null);
         if (existing != null) {
             return toSummary(existing, callerId);
         }
 
-        if (acceptedDonorId == null || request.getStatus() == null || !request.getStatus().allowsChat()) {
+        writeGuard.requireNotBlocked(request.getRequester().getId(), chatDonorId);
+
+        // PENDING counts too: the donor has accepted, the request needs more of them
+        RequestStatus status = request.getStatus();
+        if (status == null || (status != RequestStatus.PENDING && !status.allowsChat())) {
             throw new AuthException(ErrorCode.INVALID_REQUEST,
-                    "Chat is not available while the request is " + request.getStatus());
+                    "Chat is not available while the request is " + status);
         }
 
-        // The unique request_id is the arbiter: concurrent opens by the two
-        // participants converge on one row instead of creating duplicates. The
-        // insert also re-checks eligibility at write time, closing the gap
-        // between the read above and a concurrent FULFILLED/EXPIRED transition.
-        LocalDateTime now = LocalDateTime.now();
+        // The unique (request_id, donor_id) is the arbiter: concurrent opens by
+        // the two participants converge on one row instead of creating
+        // duplicates. The insert also re-checks eligibility at write time.
+        // Locked first, or a cancel committing in between would leave an open chat.
+        bloodRequestRepository.lockForShare(requestId);
         int inserted = chatRepository.insertIfAbsent(UUID.randomUUID(), requestId,
-                requesterId, acceptedDonorId, now);
-
-        Chat chat = chatRepository.findByRequestId(requestId).orElse(null);
-        if (chat == null) {
-            // No row was inserted and none existed: the request left the
-            // chat-eligible states between the check and the conditional insert.
-            var currentStatus = bloodRequestRepository.findById(requestId)
-                    .map(BloodRequest::getStatus).orElse(null);
-            throw new AuthException(ErrorCode.INVALID_REQUEST,
-                    "Chat is not available while the request is " + currentStatus);
-        }
-
+                request.getRequester().getId(), chatDonorId, LocalDateTime.now());
+        Chat chat = chatRepository.findByRequestIdAndDonorId(requestId, chatDonorId)
+                .orElseThrow(() -> new AuthException(ErrorCode.INVALID_REQUEST,
+                        "Chat is no longer available for this request"));
         if (inserted == 1) {
-            UUID counterpartId = counterpartId(chat, callerId);
-            User initiator = callerIsRequester ? request.getRequester() : request.getAcceptedDonor();
-            notificationService.notify(counterpartId, NotificationType.CHAT_OPENED, chat.getId(),
-                    Map.of(
-                            "chatId", chat.getId().toString(),
-                            "requestId", requestId.toString(),
-                            "initiatorId", callerId.toString(),
-                            "initiatorName", initiator.getFirstName() != null ? initiator.getFirstName() : ""
-                    ));
-            // Realtime: refresh the counterpart's chat list even while online.
-            pushService.pushAfterCommit(counterpartId, CHAT_EVENTS_DESTINATION,
-                    new ChatEventPayload("CHAT_OPENED", chat.getId()));
-            log.info("Chat={} opened for request={} by user={}", chat.getId(), requestId, callerId);
+            announceChat(chat, callerId);
         }
-
         return toSummary(chat, callerId);
+    }
+
+    /** Which donor's conversation the caller may open. Donors only ever reach their own. */
+    private UUID resolveDonor(BloodRequest request, UUID callerId, UUID donorId) {
+        if (!request.getRequester().getId().equals(callerId)) {
+            if (request.hasDonor(callerId)) {
+                return callerId;
+            }
+            // IDOR guard: non-participants cannot even learn that the request exists
+            log.warn("Non-participant {} attempted to open chat for request {}", callerId, request.getId());
+            throw new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found");
+        }
+        if (donorId != null) {
+            if (!request.hasDonor(donorId)) {
+                throw new AuthException(ErrorCode.INVALID_REQUEST, "This donor has not accepted the request");
+            }
+            return donorId;
+        }
+        if (request.getAcceptedDonor() != null) {
+            return request.getAcceptedDonor().getId();
+        }
+        return request.getAcceptances().stream()
+                .filter(acceptance -> !acceptance.isWithdrawn())
+                .map(acceptance -> acceptance.getDonor().getId())
+                .findFirst()
+                .orElseThrow(() -> new AuthException(ErrorCode.INVALID_REQUEST,
+                        "Chat opens after a donor accepts the request"));
+    }
+
+    private void announceChat(Chat chat, UUID callerId) {
+        UUID counterpartId = counterpartId(chat, callerId);
+        User initiator = chat.getRequester().getId().equals(callerId) ? chat.getRequester() : chat.getDonor();
+        notificationService.notify(counterpartId, NotificationType.CHAT_OPENED, chat.getId(),
+                Map.of(
+                        "chatId", chat.getId().toString(),
+                        "requestId", chat.getRequest().getId().toString(),
+                        "initiatorId", callerId.toString(),
+                        "initiatorName", initiator.getFirstName() != null ? initiator.getFirstName() : ""
+                ));
+        // Realtime: refresh the counterpart's chat list even while online.
+        pushService.pushAfterCommit(counterpartId, CHAT_EVENTS_DESTINATION,
+                new ChatEventPayload("CHAT_OPENED", chat.getId()));
+        log.info("Chat={} opened for request={} by user={}", chat.getId(), chat.getRequest().getId(), callerId);
     }
 
     @Override
     @Transactional
-    public void closeChatForRequest(UUID requestId) {
-        chatRepository.findByRequestId(requestId).ifPresent(chat -> {
-            if (ChatStatus.ACTIVE.equals(chat.getStatus())) {
-                chat.setStatus(ChatStatus.CLOSED);
-                chatRepository.save(chat);
-            }
+    public void closeChatsForRequest(UUID requestId) {
+        List<Chat> activeChats = chatRepository.findAllByRequestIdAndStatus(requestId, ChatStatus.ACTIVE);
+        activeChats.forEach(chat -> chat.setStatus(ChatStatus.CLOSED));
+        chatRepository.saveAll(activeChats);
+    }
+
+    @Override
+    @Transactional
+    public void closeChat(UUID requestId, UUID donorId) {
+        chatRepository.findByRequestIdAndDonorId(requestId, donorId).ifPresent(chat -> {
+            chat.setStatus(ChatStatus.CLOSED);
+            chatRepository.save(chat);
         });
     }
 
@@ -201,9 +227,11 @@ public class ChatServiceImpl implements ChatService {
         }
 
         List<ChatMessageDto> dtos = messages.stream().map(this::toDto).toList();
-        Long cursor = messages.isEmpty()
-                ? (ascending ? afterEpochMs : null)
-                : toEpoch(messages.get(messages.size() - 1).getCreatedAt());
+        // Not a ternary: mixing Long with toEpoch's long would unbox a null cursor
+        Long cursor = afterEpochMs;
+        if (!messages.isEmpty()) {
+            cursor = toEpoch(messages.get(messages.size() - 1).getCreatedAt());
+        }
         boolean hasMore = messages.size() == pageSize;
         return ChatMessagesResponse.of(dtos, cursor, hasMore);
     }
@@ -212,9 +240,7 @@ public class ChatServiceImpl implements ChatService {
     @Transactional
     public ChatMessageDto sendMessage(UUID chatId, UUID senderId, String body) {
         Chat chat = requireParticipant(chatId, senderId);
-        if (!ChatStatus.ACTIVE.equals(chat.getStatus())) {
-            throw new AuthException(ErrorCode.CHAT_FORBIDDEN, "This chat is closed");
-        }
+        writeGuard.requireWritable(chat);
         enforceSendRateLimit(senderId);
 
         String trimmed = body.trim();
@@ -234,8 +260,9 @@ public class ChatServiceImpl implements ChatService {
 
         // realtime push + offline email both ride on durable events, post-commit
         pushService.pushAfterCommit(recipientId, CHAT_MESSAGES_DESTINATION, dto);
-        publishAfterCommit(ChatMessageSentEvent.of(chat.getId(), message.getId(),
-                senderId, message.getSender().getFirstName(), recipientId, preview(trimmed)));
+        ChatMessageSentEvent event = ChatMessageSentEvent.of(chat.getId(), message.getId(),
+                senderId, message.getSender().getFirstName(), recipientId, preview(trimmed));
+        AfterCommit.run(() -> eventProducer.publishEvent(event));
 
         log.info("Chat message persisted: chatId={}, senderId={}, messageId={}",
                 chatId, senderId, message.getId());
@@ -279,25 +306,8 @@ public class ChatServiceImpl implements ChatService {
 
     private void enforceSendRateLimit(UUID senderId) {
         String key = SEND_RATE_KEY.formatted(senderId);
-        Long count = redisTemplate.opsForValue().increment(key);
-        if (count != null && count == 1L) {
-            redisTemplate.expire(key, Duration.ofSeconds(60));
-        }
-        if (count != null && count > sendRateLimitPerMinute) {
+        if (!rateLimiter.tryAcquire(key, sendRateLimitPerMinute, SEND_RATE_WINDOW)) {
             throw new RateLimitExceededException("Too many messages, slow down a little");
-        }
-    }
-
-    private void publishAfterCommit(ChatMessageSentEvent event) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    eventProducer.publishEvent(event);
-                }
-            });
-        } else {
-            eventProducer.publishEvent(event);
         }
     }
 
@@ -308,7 +318,9 @@ public class ChatServiceImpl implements ChatService {
                 message.getSender().getId(),
                 message.getBody(),
                 toEpoch(message.getCreatedAt()),
-                message.getReadAt() != null ? toEpoch(message.getReadAt()) : null);
+                message.getReadAt() != null ? toEpoch(message.getReadAt()) : null,
+                message.getMessageType().name(),
+                message.getMetadata());
     }
 
     private static String preview(String body) {

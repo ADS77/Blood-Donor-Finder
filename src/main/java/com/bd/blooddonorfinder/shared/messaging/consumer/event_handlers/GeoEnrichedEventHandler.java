@@ -12,6 +12,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+
 @Component
 @Slf4j
 public class GeoEnrichedEventHandler extends AbstractSyncHandler<UserGeoEnrichedEvent> {
@@ -60,8 +62,8 @@ public class GeoEnrichedEventHandler extends AbstractSyncHandler<UserGeoEnriched
                 event.getUserId(),
                 event.getLatitude().doubleValue(),
                 event.getLongitude().doubleValue(),
-                event.getGeoStatus()
-                );
+                event.getGeoStatus(),
+                Instant.now());
         if(updated == 0){
             log.warn("Skipped DB geo update for userId={} — not in PROCESSING state", event.getUserId());
             return;

@@ -1,5 +1,8 @@
 package com.bd.blooddonorfinder.modules.donation.adapter.in.web;
 
+import com.bd.blooddonorfinder.shared.security.AppPermissions;
+import org.springframework.security.core.Authentication;
+import com.bd.blooddonorfinder.shared.security.ApiAuthorizer;
 import com.bd.blooddonorfinder.modules.donation.application.dto.AddClarificationRequest;
 import com.bd.blooddonorfinder.modules.donation.application.dto.DisputeClarificationDto;
 import com.bd.blooddonorfinder.modules.donation.application.dto.DonationDto;
@@ -8,7 +11,6 @@ import com.bd.blooddonorfinder.modules.donation.application.dto.EvidenceUploadRe
 import com.bd.blooddonorfinder.modules.donation.application.service.DisputeService;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationEvidenceService;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationService;
-import com.bd.blooddonorfinder.modules.donation.domain.model.DisputeClarificationRole;
 import com.bd.blooddonorfinder.payload.response.RestApiResponse;
 import com.bd.blooddonorfinder.shared.security.UserPrincipal;
 import com.bd.blooddonorfinder.shared.utils.Utils;
@@ -23,7 +25,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -36,6 +37,7 @@ public class DonationVerificationController {
     private final DonationEvidenceService evidenceService;
     private final DisputeService disputeService;
     private final DonationService donationService;
+    private final ApiAuthorizer authorizer;
 
     @PostMapping("/evidence")
     @Operation(summary = "Upload evidence", description = "Upload receipt/slip photo as proof of donation")
@@ -69,22 +71,26 @@ public class DonationVerificationController {
     public ResponseEntity<RestApiResponse<DisputeClarificationDto>> addClarification(
             @PathVariable UUID id,
             @AuthenticationPrincipal UserPrincipal principal,
-            @RequestParam String role,
+            Authentication authentication,
             @Valid @RequestBody AddClarificationRequest request) {
         DisputeClarificationDto clarification = disputeService.addClarification(
-                id, principal.getId(), DisputeClarificationRole.valueOf(role), request);
+                id, principal.getId(), isAdmin(authentication), request);
         return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, clarification));
     }
 
     @GetMapping("/disputes/{id}")
     @Operation(summary = "View dispute thread", description = "View all clarifications in dispute")
-    public ResponseEntity<RestApiResponse<List<DisputeClarificationDto>>> getDisputeThread(@PathVariable UUID id) {
-        List<DisputeClarificationDto> thread = disputeService.getDisputeThread(id);
+    public ResponseEntity<RestApiResponse<List<DisputeClarificationDto>>> getDisputeThread(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal UserPrincipal principal,
+            Authentication authentication) {
+        List<DisputeClarificationDto> thread = disputeService.getDisputeThread(
+                id, principal.getId(), isAdmin(authentication));
         return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, thread));
     }
 
     @PostMapping("/admin/disputes/{id}/resolve")
-    @PreAuthorize("@authz.hasRole(authentication, 'ADMIN')")
+    @PreAuthorize("@authz.hasAnyRole(authentication, '" + AppPermissions.ROLE_SYSTEM_ADMIN + "')")
     @Operation(summary = "Resolve dispute", description = "Admin resolution of dispute (admin only)")
     public ResponseEntity<RestApiResponse<DonationDto>> resolveDispute(
             @PathVariable UUID id,
@@ -92,5 +98,9 @@ public class DonationVerificationController {
             @RequestParam(required = false) String note) {
         DonationDto result = donationService.adminResolve(id, approve, note);
         return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, result));
+    }
+
+    private boolean isAdmin(Authentication authentication) {
+        return authorizer.hasAnyRole(authentication, AppPermissions.ROLE_SYSTEM_ADMIN);
     }
 }

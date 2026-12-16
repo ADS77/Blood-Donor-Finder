@@ -12,9 +12,9 @@ import com.bd.blooddonorfinder.shared.security.exception.InvalidJwtTokenExceptio
 import com.bd.blooddonorfinder.shared.security.jwt.JwtTokenProvider;
 import com.bd.blooddonorfinder.modules.auth.application.service.auth.AuthService;
 import com.bd.blooddonorfinder.modules.auth.application.service.auth.OAuth2Service;
+import com.bd.blooddonorfinder.modules.auth.application.service.auth.PasswordChangeService;
 import com.bd.blooddonorfinder.modules.auth.application.service.auth.PasswordResetService;
 import com.bd.blooddonorfinder.modules.auth.application.service.auth.SessionManagementService;
-import com.bd.blooddonorfinder.modules.user.application.service.UserService;
 import com.bd.blooddonorfinder.shared.security.UserPrincipal;
 import com.bd.blooddonorfinder.shared.utils.Utils;
 import io.swagger.v3.oas.annotations.Operation;
@@ -32,7 +32,6 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ThreadLocalRandom;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -45,20 +44,20 @@ public class AuthController {
     private final OAuth2Service oauth2Service;
     private final PasswordResetService passwordResetService;
     private final SessionManagementService sessionManagementService;
-    private final UserService userService;
+    private final PasswordChangeService passwordChangeService;
 
     public AuthController(AuthService authService,
                          JwtTokenProvider tokenProvider,
                          OAuth2Service oauth2Service,
                          PasswordResetService passwordResetService,
                          SessionManagementService sessionManagementService,
-                         UserService userService) {
+                         PasswordChangeService passwordChangeService) {
         this.authService = authService;
         this.tokenProvider = tokenProvider;
         this.oauth2Service = oauth2Service;
         this.passwordResetService = passwordResetService;
         this.sessionManagementService = sessionManagementService;
-        this.userService = userService;
+        this.passwordChangeService = passwordChangeService;
     }
 
     @PostMapping("/login")
@@ -187,30 +186,27 @@ public class AuthController {
         }
     }
 
+    @PostMapping("/password/forgot")
+    @Operation(summary = "Request a password reset code", description = "Same answer whether or not the account exists")
+    public ResponseEntity<RestApiResponse<OtpSentResponse>> requestPasswordResetCode(
+            @Valid @RequestBody ForgotPasswordRequest request,
+            HttpServletRequest httpRequest) {
+
+        SondhanClientContext clientContext = Utils.buildClientContext(httpRequest);
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, passwordResetService.requestCode(
+                request, clientContext.getIpAddress(), clientContext.getUserAgent())));
+    }
+
     @PostMapping("/password/reset")
-    @Operation(summary = "Initiate password reset", description = "Request password reset with OTP verification")
+    @Operation(summary = "Initiate password reset", description = "Exchange the emailed code for a reset token")
     public ResponseEntity<RestApiResponse<PasswordResetResponse>> initiatePasswordReset(
             @Valid @RequestBody PasswordResetRequest request,
             HttpServletRequest httpRequest) {
 
-        log.info("Password reset initiated");
         SondhanClientContext clientContext = Utils.buildClientContext(httpRequest);
-
-        try {
-            PasswordResetResponse response = passwordResetService.initiatePasswordReset(
-                    request,
-                    clientContext.getIpAddress(),
-                    clientContext.getUserAgent()
-            );
-            RestApiResponse<PasswordResetResponse> apiResponse = Utils.buildSuccessRestResponse(
-                    HttpStatus.OK, response);
-            return ResponseEntity.status(apiResponse.getStatus()).body(apiResponse);
-        } catch (AuthException e) {
-            log.warn("Password reset initiation failed: {}", e.getMessage());
-            RestApiResponse<PasswordResetResponse> apiResponse = Utils.buildErrorRestResponse(
-                    HttpStatus.BAD_REQUEST, "password-reset", e.getMessage());
-            return ResponseEntity.status(apiResponse.getStatus()).body(apiResponse);
-        }
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK,
+                passwordResetService.initiatePasswordReset(
+                        request, clientContext.getIpAddress(), clientContext.getUserAgent())));
     }
 
     @PostMapping("/password/reset/complete")
@@ -218,52 +214,20 @@ public class AuthController {
     public ResponseEntity<Map<String, String>> completePasswordReset(
             @Valid @RequestBody CompletePasswordResetRequest request) {
 
-        log.info("Completing password reset");
-
-        try {
-            passwordResetService.completePasswordReset(request);
-            return ResponseEntity.ok(Map.of("message", "Password reset successfully"));
-        } catch (AuthException e) {
-            log.warn("Password reset completion failed: {}", e.getMessage());
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(Map.of("error", e.getMessage()));
-        }
+        passwordResetService.completePasswordReset(request);
+        return ResponseEntity.ok(Map.of("message", "Password reset successfully"));
     }
 
-    @GetMapping("/availability")
-    @Operation(summary = "Check availability", description = "Check if email or phone number is available for registration")
-    public ResponseEntity<RestApiResponse<AvailabilityResponse>> checkAvailability(
-            @RequestParam String identifier) {
+    @PostMapping("/password/change")
+    @Operation(summary = "Change password", description = "Signs out every device and returns new tokens for this one")
+    public ResponseEntity<RestApiResponse<TokenResponse>> changePassword(
+            @Valid @RequestBody ChangePasswordRequest request,
+            @AuthenticationPrincipal UserPrincipal principal,
+            HttpServletRequest httpRequest) {
 
-        log.debug("Checking availability for identifier type: {}", identifier.contains("@") ? "email" : "phone");
-
-        try {
-            // Anti-enumeration: add random delay (100-300ms) to prevent timing attacks
-            Thread.sleep(ThreadLocalRandom.current().nextInt(100, 301));
-
-            boolean exists = userService.existsByIdentifier(identifier);
-            boolean available = !exists;
-
-            // Return consistent response shape regardless of result
-            String message = available ? "Identifier is available" : "Identifier is already registered";
-            AvailabilityResponse response = new AvailabilityResponse(available, message);
-
-            RestApiResponse<AvailabilityResponse> apiResponse = Utils.buildSuccessRestResponse(
-                    HttpStatus.OK, response);
-            return ResponseEntity.status(apiResponse.getStatus()).body(apiResponse);
-
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            log.warn("Availability check interrupted");
-            RestApiResponse<AvailabilityResponse> apiResponse = Utils.buildErrorRestResponse(
-                    HttpStatus.INTERNAL_SERVER_ERROR, "availability", "Request interrupted");
-            return ResponseEntity.status(apiResponse.getStatus()).body(apiResponse);
-        } catch (Exception e) {
-            log.error("Error checking availability", e);
-            RestApiResponse<AvailabilityResponse> apiResponse = Utils.buildErrorRestResponse(
-                    HttpStatus.INTERNAL_SERVER_ERROR, "availability", "Failed to check availability");
-            return ResponseEntity.status(apiResponse.getStatus()).body(apiResponse);
-        }
+        TokenResponse tokens = passwordChangeService.change(
+                principal.getId(), request, Utils.buildClientContext(httpRequest));
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, tokens));
     }
 
     @GetMapping("/sessions")

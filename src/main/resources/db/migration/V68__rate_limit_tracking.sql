@@ -26,7 +26,7 @@ CREATE TABLE rate_limit_tracker (
 
 CREATE INDEX idx_rate_limit_user_action ON rate_limit_tracker(user_id, action_type);
 CREATE INDEX idx_rate_limit_window_end ON rate_limit_tracker(window_end);
-CREATE INDEX idx_rate_limit_active_window ON rate_limit_tracker(user_id, action_type, window_end) WHERE window_end > CURRENT_TIMESTAMP;
+CREATE INDEX idx_rate_limit_active_window ON rate_limit_tracker(user_id, action_type, window_end);
 
 -- Table to store rate limit configurations
 CREATE TABLE rate_limit_config (

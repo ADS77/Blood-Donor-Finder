@@ -9,26 +9,19 @@ import com.bd.blooddonorfinder.shared.messaging.producer.GenericKafkaEventProduc
 import com.bd.blooddonorfinder.shared.domain.GeoLocation;
 import com.bd.blooddonorfinder.modules.auth.domain.model.PiiToken;
 import com.bd.blooddonorfinder.shared.security.Role;
-import com.bd.blooddonorfinder.shared.infrastructure.audit.AuditEvent;
-import com.bd.blooddonorfinder.modules.auth.domain.model.OtpPurpose;
 import com.bd.blooddonorfinder.modules.auth.domain.model.PiiType;
 import com.bd.blooddonorfinder.payload.enums.LoginIdentifierType;
 import com.bd.blooddonorfinder.payload.response.*;
 import com.bd.blooddonorfinder.modules.user.application.dto.UserProfileDto;
-import com.bd.blooddonorfinder.modules.auth.application.dto.OtpSentResponse;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.shared.domain.GeoStatus;
 import com.bd.blooddonorfinder.payload.request.RegisterRequest;
 import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
 import com.bd.blooddonorfinder.modules.auth.domain.repository.auth.RoleRepository;
-import com.bd.blooddonorfinder.modules.geosearch.application.service.GeoLocationService;
 import com.bd.blooddonorfinder.shared.security.AppPermissions;
-import com.bd.blooddonorfinder.shared.infrastructure.audit.audit.AuditService;
-import com.bd.blooddonorfinder.modules.auth.application.service.otp.OtpIssuanceService;
 import com.bd.blooddonorfinder.shared.utils.PiiTokenizer;
 import com.bd.blooddonorfinder.shared.utils.Utils;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -38,7 +31,6 @@ import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -48,28 +40,22 @@ public class UserServiceImpl implements UserService{
     private final UserRepository userRepository;
     private final GenericKafkaEventProducer eventProducer;
     private final PasswordEncoder passwordEncoder;
-    private final GeoLocationService geoLocationService;
     private final PiiTokenizer piiTokenizer;
     private final RoleRepository roleRepository;
-    private final OtpIssuanceService otpIssuanceService;
-    private final AuditService auditService;
+    private final BlockService blockService;
 
     public UserServiceImpl(UserRepository userRepository,
                            GenericKafkaEventProducer eventProducer,
                            PasswordEncoder passwordEncoder,
-                           GeoLocationService geoLocationService,
                            PiiTokenizer piiTokenizer,
                            RoleRepository roleRepository,
-                           OtpIssuanceService otpIssuanceService,
-                           AuditService auditService) {
+                           BlockService blockService) {
         this.userRepository = userRepository;
         this.eventProducer = eventProducer;
         this.passwordEncoder = passwordEncoder;
-        this.geoLocationService = geoLocationService;
         this.piiTokenizer = piiTokenizer;
         this.roleRepository = roleRepository;
-        this.otpIssuanceService = otpIssuanceService;
-        this.auditService = auditService;
+        this.blockService = blockService;
     }
 
     private final String ROLE_DEFAULT = AppPermissions.ROLE_DONOR;
@@ -98,12 +84,14 @@ public class UserServiceImpl implements UserService{
 
     @Override
     @Transactional(readOnly = true)
-    public DonorDetailDto getDonorDetail(UUID donorId) {
+    public DonorDetailDto getDonorDetail(UUID donorId, UUID callerId) {
         // Only active accounts holding the donor role are donors. Unknown,
-        // unverified and admin-only accounts all read the same 404 so the
-        // endpoint cannot be used to probe account state.
+        // unverified, admin-only, hidden and blocked accounts all read the same 404 so
+        // the endpoint cannot be used to probe account state.
         User donor = userRepository.findUserWithRolesAndPermissionsById(donorId)
                 .filter(User::isActive)
+                .filter(user -> user.canBeFound() || donorId.equals(callerId))
+                .filter(user -> !blockService.isBlockedBetween(callerId, donorId))
                 .filter(user -> user.getRoles() != null && user.getRoles().stream()
                         .anyMatch(role -> AppPermissions.ROLE_DONOR.equals(role.getName())))
                 .orElseThrow(() -> new UserNotFoundException("Donor not found"));
@@ -133,46 +121,6 @@ public class UserServiceImpl implements UserService{
             log.warn("Could not decrypt {} for user {}: {}", field, userId, e.getMessage());
             return null;
         }
-    }
-
-    @Value("${app.security.anti-enumeration.enabled:true}")
-    private boolean antiEnumerationEnabled;
-
-    @Override
-    public OtpSentResponse registerNewUser(RegisterRequest registerRequest, String ipAddress, String userAgent) {
-        boolean emailExists = existsFor(registerRequest.getEmail(), true);
-        boolean phoneExists = existsFor(registerRequest.getPhone(), false);
-
-        if (emailExists || phoneExists) {
-            if (emailExists) {
-                throw new AuthException(ErrorCode.USER_ALREADY_EXISTS_WITH_EMAIL,
-                        "A user with this email already exists");
-            }
-            throw new AuthException(ErrorCode.USER_ALREADY_EXISTS_WITH_PHONE,
-                    "A user with this phone number already exists");
-        }
-
-        if (antiEnumerationEnabled && (emailExists || phoneExists)) {
-            // SECURITY: respond exactly like a fresh registration so an attacker
-            // cannot probe which emails/phones hold accounts. No OTP is sent, and
-            // the decoy user_id cannot pass OTP verification.
-            log.warn("Registration blocked for existing account (emailExists={}, phoneExists={}, ip={})",
-                    emailExists, phoneExists, ipAddress);
-            return new OtpSentResponse(UUID.randomUUID(), "OTP sent", 180);
-        }
-
-        var phoneToken = piiTokenizer.findOrCreate(registerRequest.getPhone(), PiiType.PHONE);
-        var emailToken = piiTokenizer.findOrCreate(registerRequest.getEmail(), PiiType.EMAIL);
-        String encodedPass = passwordEncoder.encode(registerRequest.getPassword());
-        User newUser = User.of(registerRequest, encodedPass, phoneToken, emailToken);
-        newUser.setIsVerified(false);
-        newUser.setActive(false);
-        User savedUser = userRepository.save(newUser);
-        int ttl = otpIssuanceService.issue(savedUser, OtpPurpose.REGISTER);
-        auditService.log(AuditEvent.REGISTER, savedUser.getId(), ipAddress, userAgent);
-        auditService.log(AuditEvent.OTP_SENT, savedUser.getId(), ipAddress, userAgent,
-                "{\"purpose\":\"REGISTER\"}");
-        return new OtpSentResponse(savedUser.getId(),"OTP sent",ttl);
     }
 
     @Override
@@ -261,34 +209,6 @@ public class UserServiceImpl implements UserService{
     }
 
     @Override
-    public boolean existByEmailToken(PiiToken emailToken) {
-        return userRepository.existsByEmailToken(emailToken);
-    }
-
-    @Override
-    public boolean existByPhoneToken(PiiToken phoneToken) {
-        return userRepository.existsByPhoneToken(phoneToken);
-    }
-
-    private boolean existsFor(String plaintext, boolean isEmail) {
-        if (!piiTokenizer.exists(plaintext)) {
-            return false;
-        }
-        return piiTokenizer.findByPlaintext(plaintext)
-                .map(token -> isEmail ? existByEmailToken(token) : existByPhoneToken(token))
-                .orElse(false);
-    }
-
-    @Override
-    public boolean existsByIdentifier(String identifier) {
-        if (identifier == null || identifier.isBlank()) {
-            return false;
-        }
-        boolean isEmail = identifier.contains("@");
-        return existsFor(identifier.trim().toLowerCase(), isEmail);
-    }
-
-    @Override
     @Transactional
     public User saveUser(User user) {
         return userRepository.save(user);
@@ -326,19 +246,8 @@ public class UserServiceImpl implements UserService{
         user.setActive(true);
         user.resetFailedOtpAttempts();
         user.addRole(defaultRole);
-        User geoEnhancedUser = getGeoEnhancedUser(user);
-        UserRegisteredEvent event = UserRegisteredEvent.from(geoEnhancedUser);
+        UserRegisteredEvent event = UserRegisteredEvent.from(user);
         publishAfterCommit(event);
-        return user;
-    }
-
-    @Override
-    public User completeLoginAfterOtpVerification(User user) {
-        if (!Boolean.TRUE.equals(user.getIsVerified())) {
-            throw new AuthException(ErrorCode.USER_NOT_VERIFIED,"User account is not verified");
-        }
-        user.setActive(true);
-        user.resetFailedOtpAttempts();
         return user;
     }
 
@@ -347,16 +256,6 @@ public class UserServiceImpl implements UserService{
         return userRepository.registerFailedOtpAttempt(userId,maxAttempts,lockedUntil);
     }*/
 
-
-    private User getGeoEnhancedUser(User newUser) {
-           GeoResponse geoResponse = geoLocationService.getLatLong(newUser.getGeoLocation().getCity());
-           if(geoResponse.isSuccess()){
-               log.info("Updating user Geo location : {}", geoResponse);
-               newUser.getGeoLocation().setLongitude(geoResponse.getLongitude());
-               newUser.getGeoLocation().setLatitude(geoResponse.getLatitude());
-           }
-       return newUser;
-    }
 
     private void publishAfterCommit(BaseEvent event) {
         if(TransactionSynchronizationManager.isSynchronizationActive()){

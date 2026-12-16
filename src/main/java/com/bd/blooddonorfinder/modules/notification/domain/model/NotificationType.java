@@ -23,5 +23,27 @@ public enum NotificationType {
     /** Broadcast to nearby donors when an urgent request goes unanswered. */
     URGENT_REQUEST_ALERT,
     /** Admin approved a medical document — owner is now a verified donor. */
-    DOCUMENT_VERIFIED
+    DOCUMENT_VERIFIED,
+    /** Donor received an invitation to donate blood. */
+    INVITATION_RECEIVED,
+    /** Donor declined an invitation — notify the requester. */
+    INVITATION_DECLINED,
+    /** Invitation expired without response. */
+    INVITATION_EXPIRED,
+    /** Donor asked something before answering an invitation — the requester should reply. */
+    DONOR_QUESTION,
+    /** Requester replied — the donor can answer the invitation now. */
+    QUESTION_ANSWERED,
+    /** Donation time/location has been scheduled. */
+    DONATION_SCHEDULED,
+    /** Reminder 24 hours before scheduled donation. */
+    DONATION_REMINDER,
+    /** Blood request expired without being fulfilled. */
+    REQUEST_EXPIRED,
+    /** Request was cancelled or expired — tell the donors who accepted it. */
+    REQUEST_CLOSED,
+    /** Donor withdrew their acceptance — notify the requester. */
+    DONOR_WITHDREW,
+    /** Admin resolved a disputed donation. */
+    DISPUTE_RESOLVED
 }

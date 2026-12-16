@@ -1,6 +1,6 @@
 package com.bd.blooddonorfinder.modules.request.application.dto;
 
-import com.bd.blooddonorfinder.shared.domain.GeoLocation;
+import com.bd.blooddonorfinder.payload.request.LocationInput;
 import com.bd.blooddonorfinder.shared.domain.BloodGroup;
 import com.bd.blooddonorfinder.modules.request.domain.model.RequestUrgency;
 import jakarta.validation.Valid;
@@ -9,8 +9,10 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
+import lombok.ToString;
 
 import java.io.Serializable;
+import java.time.Instant;
 
 /**
  * Payload for creating a blood request.
@@ -31,11 +33,27 @@ public class BloodRequestDto implements Serializable {
 
     @Valid
     @NotNull(message = "Geo location is required")
-    private GeoLocation geoLocation;
+    private LocationInput geoLocation;
 
     @Size(max = 1000, message = "Message must not exceed 1000 characters")
     private String message;
 
+    @Size(max = 200, message = "Hospital name must not exceed 200 characters")
+    private String hospitalName;
+
+    /** Optional and private: shown only to donors who accept, and kept out of logs. */
+    @ToString.Exclude
+    @Size(max = 100, message = "Patient name must not exceed 100 characters")
+    private String patientName;
+
+    /** Optional ward/floor directions, private like the patient name. */
+    @ToString.Exclude
+    @Size(max = 300, message = "Instructions must not exceed 300 characters")
+    private String instructions;
+
     /** Optional: ROUTINE (default), URGENT, CRITICAL. */
     private RequestUrgency urgency;
+
+    /** Optional: when the blood is needed. The request stays open at least until then. */
+    private Instant neededBy;
 }

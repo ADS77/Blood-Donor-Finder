@@ -12,6 +12,7 @@ import com.bd.blooddonorfinder.shared.exception.InvalidOtpPurposeException;
 import com.bd.blooddonorfinder.shared.exception.OtpAlreadyUsedException;
 import com.bd.blooddonorfinder.shared.exception.OtpExpiredException;
 import com.bd.blooddonorfinder.shared.exception.RateLimitExceededException;
+import com.bd.blooddonorfinder.shared.exception.UserNotVerifiedException;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -106,6 +107,19 @@ class GlobalExceptionHandlerTest {
 
         assertEquals(403, response.getStatusCode().value());
         assertEquals("ACCOUNT_LOCKED", response.getBody().getError());
+    }
+
+    @Test
+    void unverifiedAccount_shouldReturn403WithTheAccountSoTheCodeCanBeEntered() {
+        UUID userId = UUID.randomUUID();
+
+        ResponseEntity<ApiErrorResponse> response = handler.handleUserNotVerified(
+                new UserNotVerifiedException(userId, "User is not verified"),
+                authRequest("/sondhan/api/auth/login"));
+
+        assertEquals(403, response.getStatusCode().value());
+        assertEquals("USER_NOT_VERIFIED", response.getBody().getError());
+        assertEquals(userId, response.getBody().getUserId());
     }
 
     @Test

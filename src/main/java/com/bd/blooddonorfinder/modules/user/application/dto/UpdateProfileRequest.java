@@ -1,9 +1,11 @@
 package com.bd.blooddonorfinder.modules.user.application.dto;
 
-import com.bd.blooddonorfinder.shared.domain.GeoLocation;
+import com.bd.blooddonorfinder.payload.request.LocationInput;
 import com.bd.blooddonorfinder.shared.domain.BloodGroup;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.PastOrPresent;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -22,6 +24,7 @@ import java.time.LocalDateTime;
 public class UpdateProfileRequest implements Serializable {
 
     @Size(max = 100, message = "First name must not exceed 100 characters")
+    @Pattern(regexp = ".*\\S.*", message = "First name must not be empty")
     @JsonProperty("first_name")
     private String firstName;
 
@@ -35,8 +38,9 @@ public class UpdateProfileRequest implements Serializable {
     private Boolean isAvailable;
 
     @Valid
-    private GeoLocation geoLocation;
+    private LocationInput geoLocation;
 
+    @PastOrPresent(message = "Last donation date must not be in the future")
     @JsonProperty("last_donation_date")
     private LocalDateTime lastDonationDate;
 }

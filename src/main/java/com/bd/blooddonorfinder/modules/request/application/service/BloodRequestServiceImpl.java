@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.request.application.service;
 
+import com.bd.blooddonorfinder.modules.user.application.service.BlockService;
 import com.bd.blooddonorfinder.shared.exception.AuthException;
 import com.bd.blooddonorfinder.shared.exception.UserNotFoundException;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
@@ -16,9 +17,15 @@ import com.bd.blooddonorfinder.modules.request.application.dto.BloodRequestViewD
 import com.bd.blooddonorfinder.payload.response.PageResponse;
 import com.bd.blooddonorfinder.payload.response.RestApiResponse;
 import com.bd.blooddonorfinder.modules.request.domain.repository.BloodRequestRepository;
+import com.bd.blooddonorfinder.modules.request.domain.repository.DonorAcceptanceRepository;
+import com.bd.blooddonorfinder.modules.request.domain.repository.InvitationRepository;
+import com.bd.blooddonorfinder.modules.request.domain.repository.RequestScheduleRepository;
+import com.bd.blooddonorfinder.modules.chat.application.service.ChatService;
 import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
 import com.bd.blooddonorfinder.modules.request.domain.model.es.BloodRequestSearchDocument;
 import com.bd.blooddonorfinder.modules.request.domain.repository.es.BloodRequestSearchRepository;
+import com.bd.blooddonorfinder.modules.request.domain.model.DonorAcceptance;
+import com.bd.blooddonorfinder.modules.request.domain.model.AcceptanceStatus;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
@@ -41,16 +48,15 @@ import java.util.UUID;
 @Service
 public class BloodRequestServiceImpl implements BloodRequestService {
     private final BloodRequestRepository bloodRequestRepository;
+    private final DonorAcceptanceRepository donorAcceptanceRepository;
+    private final InvitationRepository invitationRepository;
+    private final RequestScheduleRepository scheduleRepository;
     private final UserRepository userRepository;
+    private final ChatService chatService;
     private final NotificationService notificationService;
     private final BloodRequestSearchRepository bloodRequestSearchRepository;
-
-    @Value("${app.request.ttl-hours.routine:72}")
-    private long routineTtlHours;
-    @Value("${app.request.ttl-hours.urgent:24}")
-    private long urgentTtlHours;
-    @Value("${app.request.ttl-hours.critical:6}")
-    private long criticalTtlHours;
+    private final RequestDeadlinePolicy deadlinePolicy;
+    private final BlockService blockService;
 
     /**
      * Amplification guard: every PENDING request feeds the escalation ladder
@@ -61,13 +67,25 @@ public class BloodRequestServiceImpl implements BloodRequestService {
     private int maxActiveRequestsPerRequester;
 
     public BloodRequestServiceImpl(BloodRequestRepository bloodRequestRepository,
+                                   DonorAcceptanceRepository donorAcceptanceRepository,
+                                   InvitationRepository invitationRepository,
+                                   RequestScheduleRepository scheduleRepository,
                                    UserRepository userRepository,
+                                   ChatService chatService,
                                    NotificationService notificationService,
-                                   BloodRequestSearchRepository bloodRequestSearchRepository) {
+                                   BloodRequestSearchRepository bloodRequestSearchRepository,
+                                   RequestDeadlinePolicy deadlinePolicy,
+                                   BlockService blockService) {
         this.bloodRequestRepository = bloodRequestRepository;
+        this.donorAcceptanceRepository = donorAcceptanceRepository;
+        this.invitationRepository = invitationRepository;
+        this.scheduleRepository = scheduleRepository;
         this.userRepository = userRepository;
+        this.chatService = chatService;
         this.notificationService = notificationService;
         this.bloodRequestSearchRepository = bloodRequestSearchRepository;
+        this.deadlinePolicy = deadlinePolicy;
+        this.blockService = blockService;
     }
 
     @Override
@@ -92,16 +110,19 @@ public class BloodRequestServiceImpl implements BloodRequestService {
         BloodRequest bloodRequest = new BloodRequest();
         bloodRequest.setRequester(requester);
         bloodRequest.setBloodGroup(bloodRequestDto.getNeededBloodGroup());
-        bloodRequest.setGeoLocation(bloodRequestDto.getGeoLocation());
+        bloodRequest.setGeoLocation(bloodRequestDto.getGeoLocation().toGeoLocation());
         bloodRequest.setRequiredQuantity(bloodRequestDto.getQuantity());
         bloodRequest.setStatus(RequestStatus.PENDING);
         bloodRequest.setRequestTime(LocalDateTime.now());
         bloodRequest.setMessage(bloodRequestDto.getMessage());
-        // Urgency drives the auto-expiry TTL (and the alert escalation cadence).
+        bloodRequest.setHospitalName(trimToNull(bloodRequestDto.getHospitalName()));
+        bloodRequest.setPatientName(trimToNull(bloodRequestDto.getPatientName()));
+        bloodRequest.setInstructions(trimToNull(bloodRequestDto.getInstructions()));
+        // Urgency drives the alert escalation cadence and the minimum time before expiry.
         RequestUrgency urgency = bloodRequestDto.getUrgency() != null
                 ? bloodRequestDto.getUrgency() : RequestUrgency.ROUTINE;
         bloodRequest.setUrgency(urgency);
-        bloodRequest.setExpiresAt(LocalDateTime.now().plusSeconds(ttlSeconds(urgency)));
+        bloodRequest.setExpiresAt(deadlinePolicy.initialDeadline(urgency, bloodRequestDto.getNeededBy()));
 
         BloodRequest saved = bloodRequestRepository.save(bloodRequest);
         log.debug("Blood request {} created by userId={}, urgency={}, expiresAt={}",
@@ -123,23 +144,28 @@ public class BloodRequestServiceImpl implements BloodRequestService {
     @Transactional(readOnly = true)
     public PageResponse<BloodRequestViewDto> listRequests(UUID callerId, BloodRequestQuery query,
                                                           int page, int size) {
-        Collection<RequestStatus> statuses = visibleStatuses(query.scope(), query.status());
-        if (statuses.isEmpty()) {
-            // The requested status cannot occur inside the selected scope.
-            return PageResponse.empty(page, size);
-        }
-
-        // Scope is the authorization boundary: MINE/ACCEPTED pin the person,
-        // OPEN never does.
-        UUID requesterId = query.scope() == BloodRequestScope.MINE ? callerId : null;
-        UUID acceptedDonorId = query.scope() == BloodRequestScope.ACCEPTED ? callerId : null;
-
         Pageable pageable = PageRequest.of(page, size,
                 Sort.by(Sort.Direction.DESC, "requestTime").and(Sort.by(Sort.Direction.ASC, "id")));
-        Page<BloodRequest> result = bloodRequestRepository.search(
-                statuses, query.bloodGroup(), query.urgency(), requesterId, acceptedDonorId, pageable);
 
-        return PageResponse.of(result, BloodRequestViewDto::from);
+        // Scope is the authorization boundary: MINE/ACCEPTED pin the person and
+        // cover their whole history; OPEN is the donor feed and never does.
+        Page<BloodRequest> result;
+        if (query.scope() == BloodRequestScope.OPEN) {
+            if (query.status() != null && query.status() != RequestStatus.PENDING) {
+                return PageResponse.empty(page, size); // cannot occur in the feed
+            }
+            result = bloodRequestRepository.searchAcceptingDonors(
+                    callerId, query.bloodGroup(), query.urgency(), pageable);
+        } else {
+            Collection<RequestStatus> statuses = query.status() != null
+                    ? List.of(query.status()) : Arrays.asList(RequestStatus.values());
+            UUID requesterId = query.scope() == BloodRequestScope.MINE ? callerId : null;
+            UUID acceptedDonorId = query.scope() == BloodRequestScope.ACCEPTED ? callerId : null;
+            result = bloodRequestRepository.search(
+                    statuses, query.bloodGroup(), query.urgency(), requesterId, acceptedDonorId, pageable);
+        }
+
+        return PageResponse.of(result, request -> BloodRequestViewDto.from(request).visibleTo(callerId));
     }
 
     @Override
@@ -148,81 +174,107 @@ public class BloodRequestServiceImpl implements BloodRequestService {
         BloodRequest request = bloodRequestRepository.findWithParticipantsById(requestId)
                 .orElseThrow(() -> new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found"));
 
-        boolean participant = Objects.equals(callerId, request.getRequester().getId())
-                || Objects.equals(callerId, request.getAcceptedDonor() != null
-                        ? request.getAcceptedDonor().getId() : null);
-        if (!participant && request.getStatus() != RequestStatus.PENDING) {
-            // Claimed and terminal requests belong to their participants only;
+        boolean participant = isParticipant(request, callerId);
+        if (!participant && (!request.isAcceptingDonors()
+                || blockService.isBlockedBetween(callerId, request.getRequester().getId()))) {
+            // Blocked, fully claimed and terminal requests belong to their participants only;
             // a silent 404 keeps ids non-enumerable.
             log.debug("User={} requested non-public request={} in state {}",
                     callerId, requestId, request.getStatus());
             throw new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found");
         }
-        return BloodRequestViewDto.from(request);
+
+        // Fetch invitation aggregates for the timeline
+        long invitationsSent = invitationRepository.countByRequestId(requestId);
+        long invitationsAccepted = invitationRepository.countByRequestIdAndStatus(requestId, "ACCEPTED");
+        long invitationsDeclined = invitationRepository.countByRequestIdAndStatus(requestId, "DECLINED");
+        long invitationsPending = invitationRepository.countByRequestIdAndStatus(requestId, "PENDING");
+
+        return BloodRequestViewDto.from(request, invitationsSent, invitationsAccepted,
+                invitationsDeclined, invitationsPending).visibleTo(callerId);
+    }
+
+    private static boolean isParticipant(BloodRequest request, UUID callerId) {
+        return Objects.equals(callerId, request.getRequester().getId()) || request.hasDonor(callerId);
     }
 
     /**
-     * Which statuses the scope exposes. OPEN is exactly the unclaimed feed;
-     * MINE/ACCEPTED include the caller's whole history, optionally narrowed by
-     * an explicit status. An empty result means "scope and filter cannot
-     * intersect" and short-circuits the query.
-     */
-    private static Collection<RequestStatus> visibleStatuses(BloodRequestScope scope, RequestStatus status) {
-        return switch (scope) {
-            case OPEN -> status == null || status == RequestStatus.PENDING
-                    ? List.of(RequestStatus.PENDING)
-                    : List.of();
-            case MINE, ACCEPTED -> status != null
-                    ? List.of(status)
-                    : Arrays.asList(RequestStatus.values());
-        };
-    }
-
-    /**
-     * Requester cancels their own pending request. Cancellation is only legal
-     * before a donor accepts — afterwards the flow belongs to the donation
-     * lifecycle (complete → approve/dispute). Same ownership guard as the
-     * donation flow: other people's requests read as "not found" so request
-     * ids cannot be enumerated.
+     * Same ownership guard as the donation flow: other people's requests read
+     * as "not found" so request ids cannot be enumerated.
      */
     @Override
     @Transactional
     public RestApiResponse<BloodRequestViewDto> cancelRequest(UUID requesterId, UUID requestId) {
-        BloodRequest request = bloodRequestRepository.findWithParticipantsById(requestId)
+        BloodRequest request = bloodRequestRepository.findForUpdateById(requestId)
                 .orElseThrow(() -> new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found"));
         if (!requesterId.equals(request.getRequester().getId())) {
             log.warn("User={} attempted to cancel request={} they did not create", requesterId, requestId);
             throw new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found");
         }
-
-        // Conditional transition — the race guard against a donor accepting
-        // while the requester cancels; only one of the two can win.
-        int moved = bloodRequestRepository.cancelAtomically(requestId, requesterId);
-        if (moved == 0) {
-            log.debug("Cannot cancel request {} in state {}", requestId, request.getStatus());
+        if (!request.getStatus().allowsCancel()) {
             throw new AuthException(ErrorCode.INVALID_REQUEST,
                     "Request cannot be cancelled from state " + request.getStatus());
         }
-        // Mirror the bulk update on the managed entity so no later mutation
-        // flushes the stale PENDING status back (full-column flush hazard).
-        request.setStatus(RequestStatus.CANCELLED);
-        log.info("Request {} cancelled by requester {}", requestId, requesterId);
 
-        // Update ES index (best-effort)
-        try {
-            bloodRequestSearchRepository.updateStatus(requestId.toString(), RequestStatus.CANCELLED.name());
-        } catch (Exception e) {
-            log.warn("Failed to update ES status for cancelled request {}: {}", requestId, e.getMessage());
-        }
+        invitationRepository.withdrawAllPendingForRequest(requestId);
+        closeRequest(request, RequestStatus.CANCELLED);
+        log.info("Request {} cancelled by requester {}", requestId, requesterId);
 
         return RestApiResponse.success(BloodRequestViewDto.from(request), "Request cancelled");
     }
 
+    @Override
+    @Transactional
+    public boolean expireRequest(UUID requestId) {
+        BloodRequest request = bloodRequestRepository.findForUpdateById(requestId).orElse(null);
+        if (request == null || request.getStatus() != RequestStatus.PENDING
+                || request.getExpiresAt() == null || request.getExpiresAt().isAfter(LocalDateTime.now())) {
+            return false; // raced or already resolved — nothing to do
+        }
+
+        invitationRepository.expireAllPendingForRequest(requestId);
+        closeRequest(request, RequestStatus.EXPIRED);
+        notificationService.notify(request.getRequester().getId(), NotificationType.REQUEST_EXPIRED, requestId,
+                Map.of(
+                        "requestId", requestId.toString(),
+                        "bloodGroup", request.getBloodGroup().name()));
+        return true;
+    }
+
     /**
-     * First-donor-wins claim. The chat is deliberately NOT created here: the
-     * request and chat lifecycles are independent, and opening a conversation
-     * is an explicit, idempotent chat-API operation. The requester is notified
-     * that the request was accepted and that a chat is now available.
+     * Shared tail of cancel and expiry: donors still waiting to donate are told
+     * not to, every chat becomes read-only and the request leaves the search
+     * index. Caller holds the row lock.
+     */
+    private void closeRequest(BloodRequest request, RequestStatus finalStatus) {
+        UUID requestId = request.getId();
+        request.setStatus(finalStatus);
+        bloodRequestRepository.save(request);
+        chatService.closeChatsForRequest(requestId);
+
+        String requesterName = request.getRequester().getFirstName();
+        Map<String, Object> payload = Map.of(
+                "requestId", requestId.toString(),
+                "reason", finalStatus.name(),
+                "requesterName", requesterName != null ? requesterName : "",
+                "bloodGroup", request.getBloodGroup().name());
+        request.getDonorsAwaitingDonation().forEach(donor ->
+                notificationService.notify(donor.getId(), NotificationType.REQUEST_CLOSED, requestId, payload));
+
+        try {
+            bloodRequestSearchRepository.delete(requestId.toString());
+        } catch (Exception e) {
+            log.warn("Failed to delete ES document for closed request {}: {}", requestId, e.getMessage());
+        }
+    }
+
+    /**
+     * Multi-donor acceptance. Multiple donors can accept a request until the
+     * required quantity is met. Each donor can donate at most 1 unit.
+     *
+     * The request stays PENDING while it still needs more donors. Once
+     * activeAcceptedCount >= requiredQuantity, the request transitions to ACCEPTED
+     * (fully met). The requester is notified of each new acceptance.
      */
     @Override
     @Transactional
@@ -234,51 +286,182 @@ public class BloodRequestServiceImpl implements BloodRequestService {
                     "Only verified donors can accept requests");
         }
 
-        BloodRequest request = bloodRequestRepository.findWithParticipantsById(requestId)
+        // Locked: cancel, expiry and other donors' accepts wait for each other
+        BloodRequest request = bloodRequestRepository.findForUpdateById(requestId)
                 .orElseThrow(() -> new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found"));
         if (request.getRequester().getId().equals(donorId)) {
             throw new AuthException(ErrorCode.INVALID_REQUEST, "You cannot accept your own request");
         }
+        if (blockService.isBlockedBetween(donorId, request.getRequester().getId())) {
+            throw new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found");
+        }
 
-        // Atomic conditional UPDATE: exactly one concurrent accepter wins.
-        Instant acceptedAt = Instant.now();
-        int accepted = bloodRequestRepository.acceptAtomically(requestId, donor, acceptedAt);
-        if (accepted == 0) {
+        // Check if request is still accepting donors
+        if (request.getStatus() == RequestStatus.ACCEPTED || request.getStatus().isTerminal()) {
             throw new AuthException(ErrorCode.REQUEST_ALREADY_ACCEPTED,
-                    "This request has already been accepted by another donor");
-        }
-        // The bulk update bypasses the persistence context. Mirror it on the
-        // managed entity so a later full-column flush cannot write the stale
-        // PENDING status back over the transition.
-        request.setStatus(RequestStatus.ACCEPTED);
-        request.setAcceptedDonor(donor);
-        request.setAcceptedAt(acceptedAt);
-
-        // Update ES index (best-effort)
-        try {
-            bloodRequestSearchRepository.updateStatus(requestId.toString(), RequestStatus.ACCEPTED.name());
-        } catch (Exception e) {
-            log.warn("Failed to update ES status for accepted request {}: {}", requestId, e.getMessage());
+                    "This request is no longer accepting donors (status: " + request.getStatus() + ")");
         }
 
+        // Check if this donor already accepted
+        if (donorAcceptanceRepository.existsByRequestIdAndDonorIdAndStatus(
+                requestId, donorId, AcceptanceStatus.ACTIVE)) {
+            throw new AuthException(ErrorCode.INVALID_REQUEST,
+                    "You have already accepted this request");
+        }
+
+        // One acceptance per donor and request: no second unit, no return after withdrawing
+        if (donorAcceptanceRepository.existsByRequestIdAndDonorId(requestId, donorId)) {
+            throw new AuthException(ErrorCode.INVALID_REQUEST,
+                    "You have already donated to or withdrawn from this request");
+        }
+
+        // Check if request still needs more donors
+        if (!request.needsMoreDonors()) {
+            throw new AuthException(ErrorCode.REQUEST_ALREADY_ACCEPTED,
+                    "This request already has enough donors");
+        }
+
+        // Create the acceptance record
+        DonorAcceptance acceptance = DonorAcceptance.create(request, donor);
+        donorAcceptanceRepository.save(acceptance);
+        invitationRepository.acceptPendingForDonor(requestId, donorId, Instant.now());
+
+        // Update request's acceptance count
+        request.addAcceptance(acceptance);
+        deadlinePolicy.restart(request);
+
+        // Check if request is now fully met
+        boolean fullyMet = request.isFullyMet();
+        if (fullyMet) {
+            // A donation under review keeps its status; settling it moves the request on
+            if (request.getStatus() == RequestStatus.PENDING) {
+                request.setStatus(RequestStatus.ACCEPTED);
+            }
+            // Update ES index (best-effort)
+            try {
+                bloodRequestSearchRepository.updateStatus(requestId.toString(), RequestStatus.ACCEPTED.name());
+            } catch (Exception e) {
+                log.warn("Failed to update ES status for accepted request {}: {}", requestId, e.getMessage());
+            }
+        }
+
+        bloodRequestRepository.save(request);
+
+        // Notify requester of the acceptance
+        int remaining = request.getRemainingUnits();
         notificationService.notify(request.getRequester().getId(), NotificationType.REQUEST_ACCEPTED,
                 requestId, Map.of(
                         "requestId", requestId.toString(),
                         "donorId", donor.getId().toString(),
                         "donorName", donor.getFirstName() != null ? donor.getFirstName() : "",
-                        "chatAvailable", true
+                        "chatAvailable", true,
+                        "acceptedCount", request.getActiveAcceptedCount(),
+                        "requiredQuantity", request.getRequiredQuantity() != null ? request.getRequiredQuantity() : 1,
+                        "remainingUnits", remaining,
+                        "fullyMet", fullyMet
                 ));
 
-        log.info("Request={} accepted by donor={} — chat can now be opened on demand", requestId, donorId);
-        return RestApiResponse.success(BloodRequestViewDto.from(request),
-                "Request accepted — you can now start a chat");
+        String message = fullyMet
+                ? "Request accepted — all " + request.getRequiredQuantity() + " donors found!"
+                : "Request accepted — " + remaining + " more donor(s) needed";
+
+        log.info("Request={} accepted by donor={}, accepted={}/{}, fullyMet={}",
+                requestId, donorId, request.getActiveAcceptedCount(),
+                request.getRequiredQuantity(), fullyMet);
+
+        return RestApiResponse.success(BloodRequestViewDto.from(request).visibleTo(donorId), message);
     }
 
-    private long ttlSeconds(RequestUrgency urgency) {
-        return switch (urgency) {
-            case ROUTINE -> routineTtlHours * 3600;
-            case URGENT -> urgentTtlHours * 3600;
-            case CRITICAL -> criticalTtlHours * 3600;
-        };
+    /**
+     * Donor withdraws their acceptance before completing the donation.
+     * Only ACTIVE acceptances can be withdrawn. After withdrawal:
+     * - If request was ACCEPTED (fully met), it may need to revert to PENDING
+     * - The requester is notified of the withdrawal
+     * - Their chat is closed and any associated schedule is removed
+     */
+    @Override
+    @Transactional
+    public RestApiResponse<BloodRequestViewDto> withdrawAcceptance(UUID requestId, UUID donorId, String reason) {
+        BloodRequest request = bloodRequestRepository.findForUpdateById(requestId)
+                .orElseThrow(() -> new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found"));
+
+        // Find the donor's acceptance
+        DonorAcceptance acceptance = donorAcceptanceRepository.findByRequestIdAndDonorId(requestId, donorId)
+                .orElseThrow(() -> new AuthException(ErrorCode.INVALID_REQUEST,
+                        "You have not accepted this request"));
+
+        // Can only withdraw ACTIVE acceptances
+        if (acceptance.getStatus() != AcceptanceStatus.ACTIVE) {
+            throw new AuthException(ErrorCode.INVALID_REQUEST,
+                    "Cannot withdraw — your acceptance is already " + acceptance.getStatus());
+        }
+
+        // Check if request is in a withdrawable state
+        if (request.getStatus().isTerminal()) {
+            throw new AuthException(ErrorCode.INVALID_REQUEST,
+                    "Cannot withdraw from a " + request.getStatus() + " request");
+        }
+
+        // A completion under review has to be approved or resolved first
+        boolean completionUnderReview = request.getStatus() == RequestStatus.PENDING_APPROVAL
+                || request.getStatus() == RequestStatus.DISPUTED;
+        if (completionUnderReview && request.getAcceptedDonor() != null
+                && donorId.equals(request.getAcceptedDonor().getId())) {
+            throw new AuthException(ErrorCode.INVALID_REQUEST,
+                    "Cannot withdraw — your donation is already under review");
+        }
+
+        // Withdraw the acceptance and free its unit
+        acceptance.withdraw(reason);
+        donorAcceptanceRepository.save(acceptance);
+        request.releaseDonor(acceptance);
+        chatService.closeChat(requestId, donorId);
+        scheduleRepository.deleteByRequestIdAndDonorId(requestId, donorId);
+
+        // If request was ACCEPTED and now needs more donors, revert to PENDING
+        boolean revertedToPending = false;
+        if (request.getStatus() == RequestStatus.ACCEPTED && request.needsMoreDonors()) {
+            request.setStatus(RequestStatus.PENDING);
+            deadlinePolicy.restart(request);
+            revertedToPending = true;
+        }
+        if (request.isAcceptingDonors()) {
+            // Searchable again, also while another donor's donation is reviewed (best-effort)
+            try {
+                bloodRequestSearchRepository.updateStatus(requestId.toString(), RequestStatus.PENDING.name());
+            } catch (Exception e) {
+                log.warn("Failed to update ES status for reverted request {}: {}", requestId, e.getMessage());
+            }
+        }
+
+        bloodRequestRepository.save(request);
+
+        // Notify requester of the withdrawal
+        User donor = acceptance.getDonor();
+        String donorName = donor.getFirstName() + " " + donor.getLastName();
+        notificationService.notify(request.getRequester().getId(), NotificationType.DONOR_WITHDREW,
+                requestId, Map.of(
+                        "requestId", requestId.toString(),
+                        "donorId", donorId.toString(),
+                        "donorName", donorName,
+                        "reason", reason != null ? reason : "",
+                        "acceptedCount", request.getActiveAcceptedCount(),
+                        "requiredQuantity", request.getRequiredQuantity() != null ? request.getRequiredQuantity() : 1,
+                        "needsMoreDonors", request.needsMoreDonors(),
+                        "revertedToPending", revertedToPending
+                ));
+
+        log.info("Donor={} withdrew from request={}, reason={}, revertedToPending={}",
+                donorId, requestId, reason, revertedToPending);
+
+        String message = revertedToPending
+                ? "Withdrawal successful — request now needs more donors"
+                : "Withdrawal successful";
+
+        return RestApiResponse.success(BloodRequestViewDto.from(request).visibleTo(donorId), message);
+    }
+
+    private static String trimToNull(String text) {
+        return text == null || text.isBlank() ? null : text.trim();
     }
 }

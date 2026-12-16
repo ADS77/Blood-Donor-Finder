@@ -9,7 +9,11 @@ import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.common.SearchCr
 import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.common.SearchType;
 import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.documents.DonorSearchDocument;
 import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.documents.RegisteredDonorDocument;
+import com.bd.blooddonorfinder.modules.user.domain.model.User;
+import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
+import com.bd.blooddonorfinder.payload.request.HomeDashboardRequest;
 import com.bd.blooddonorfinder.payload.request.NearbyDonorSearchRequest;
+import com.bd.blooddonorfinder.payload.response.HomeDashboardResponse;
 import com.bd.blooddonorfinder.payload.response.ListResponse;
 import com.bd.blooddonorfinder.payload.response.NearbyDonorSearchResponse;
 import com.bd.blooddonorfinder.modules.geosearch.domain.repository.es.RegisteredDonorDocumentRepository;
@@ -17,9 +21,13 @@ import com.bd.blooddonorfinder.modules.geosearch.domain.repository.es.UserElasti
 import com.bd.blooddonorfinder.modules.geosearch.domain.repository.es.UserElasticSearchRepository;
 import com.bd.blooddonorfinder.modules.geosearch.application.service.geo.DonorGeoRedisService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StopWatch;
+
+import org.springframework.data.elasticsearch.core.geo.GeoPoint;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -27,10 +35,18 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.stream.StreamSupport;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 @Service
 @Slf4j
@@ -51,15 +67,21 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
     private final UserElasticSearchCustomRepository userElasticSearchCustomRepository;
     private final DonorGeoRedisService donorGeoRedisService;
     private final RegisteredDonorDocumentRepository registeredDonorDocumentRepository;
+    private final UserRepository userRepository;
+    private final Executor dashboardExecutor;
 
     public UserElasticSearchServiceImpl(UserElasticSearchRepository userElasticSearchRepository,
                                         UserElasticSearchCustomRepository userElasticSearchCustomRepository,
                                         DonorGeoRedisService donorGeoRedisService,
-                                        RegisteredDonorDocumentRepository registeredDonorDocumentRepository) {
+                                        RegisteredDonorDocumentRepository registeredDonorDocumentRepository,
+                                        UserRepository userRepository,
+                                        @Qualifier("dashboardExecutor") Executor dashboardExecutor) {
         this.userElasticSearchRepository = userElasticSearchRepository;
         this.userElasticSearchCustomRepository = userElasticSearchCustomRepository;
         this.donorGeoRedisService = donorGeoRedisService;
         this.registeredDonorDocumentRepository = registeredDonorDocumentRepository;
+        this.userRepository = userRepository;
+        this.dashboardExecutor = dashboardExecutor;
     }
 
     @Override
@@ -154,14 +176,12 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
         UserSearchParams searchParams = new UserSearchParams();
         searchParams.setQueryModel(buildQueryModel(request));
         searchParams.setLength(request.getLength());
-        searchParams.setSearchAfter(request.getSearchAfter());
 
         Long maxLocationAgeDays = request.getMaxLocationAgeDays() != null
                 ? request.getMaxLocationAgeDays().longValue() : defaultMaxLocationAgeDays;
 
         // Redis GEO fast path: one GEOSEARCH round trip per radius instead of an
-        // ES query. Serves first-page, cursor-free searches; availability
-        // filtering and search_after pagination fall through to Elasticsearch.
+        // ES query. Availability filtering falls through to Elasticsearch.
         NearbyDonorSearchResponse fastPath = searchViaRedisFastPath(
                 request, latitude, longitude, initialRadius, step, maxRadius, maxExpansions,
                 maxLocationAgeDays);
@@ -201,7 +221,6 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
                 .longitude(longitude)
                 .searchRadiusKm(radius)
                 .expansions(expansions)
-                .searchAfter(result.getSearchAfter())
                 .build();
         DonorDocumentSanitizer.sanitizeAll(response.getDonors());
 
@@ -216,8 +235,7 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
      * wins, their ES documents are fetched by id and filtered in memory.
      *
      * <p>Returns null — meaning "use Elasticsearch" — when the fast path is
-     * disabled, the request needs features Redis can't serve (cursor
-     * pagination, availability filtering), the Redis set is cold/missing, or
+     * disabled, the request needs availability filtering, the Redis set is cold/missing, or
      * nobody is found within the capped radius.</p>
      */
     private NearbyDonorSearchResponse searchViaRedisFastPath(NearbyDonorSearchRequest request,
@@ -229,9 +247,6 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
             return null;
         }
         // Features the fast path cannot serve exactly — let ES handle them
-        if (request.getSearchAfter() != null && request.getSearchAfter().length > 0) {
-            return null;
-        }
         if (request.getIsAvailable() != null) {
             return null;
         }
@@ -311,38 +326,13 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
                     && doc.getGeoUpdatedAt() < freshnessCutoff) {
                 continue;
             }
-            donors.add(toSearchDocument(doc));
+            donors.add(DonorSearchDocument.from(doc));
         }
         return donors;
     }
 
     /** Maps the indexed shape to the search read model, matching ES backfill semantics. */
-    private DonorSearchDocument toSearchDocument(RegisteredDonorDocument doc) {
-        DonorSearchDocument out = new DonorSearchDocument();
-        out.setId(doc.getId());
-        out.setName(doc.getUsername());
-        out.setBloodGroup(doc.getBloodGroup());
-        out.setIsVerified(doc.getIsVerified());
-        out.setRoles(doc.getRoles());
-        out.setGeoUpdatedAt(doc.getGeoUpdatedAt());
-        if (doc.getLastDonationDate() != null) {
-            out.setLastDonationDate(doc.getLastDonationDate().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
-        }
-        if (doc.getCreatedAt() != null) {
-            out.setCreatedAt(doc.getCreatedAt().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
-        }
-        if (doc.getUpdatedAt() != null) {
-            out.setUpdatedAt(doc.getUpdatedAt().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
-        }
-        Location location = new Location();
-        location.setLatitude(doc.getLocation().getLat());
-        location.setLongitude(doc.getLocation().getLon());
-        location.setCity(doc.getCity());
-        location.setDistrict(doc.getDistrict());
-        location.setZipcode(doc.getZipcode());
-        out.setLocation(location);
-        return out;
-    }
+
 
     private NearbyDonorSearchResponse buildFastPathResponse(List<DonorSearchDocument> donors,
                                                             double latitude, double longitude,
@@ -356,7 +346,6 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
                 .longitude(longitude)
                 .searchRadiusKm(radius)
                 .expansions(expansions)
-                .searchAfter(null)
                 .build();
         DonorDocumentSanitizer.sanitizeAll(response.getDonors());
         log.info("Redis fast path: {} donors within {} km after {} expansion(s) ({} ms)",
@@ -376,5 +365,184 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
             queryModel.setIsAvailable(new SearchCriteria(request.getIsAvailable().toString(), SearchType.exact));
         }
         return queryModel;
+    }
+
+    private static final int REINDEX_BATCH_SIZE = 500;
+
+    @Override
+    @Transactional(readOnly = true)
+    public int reindexAllDonors() {
+        log.info("Starting full donor re-index from PostgreSQL to Elasticsearch (batched)...");
+        StopWatch stopWatch = new StopWatch("reindex-all-donors");
+        stopWatch.start();
+
+        int page = 0;
+        int totalIndexed = 0;
+
+        while (true) {
+            // Fetch donors in batches using pagination to avoid OOM; without a
+            // fixed order, pages could overlap and skip donors
+            Page<User> userPage = userRepository.findAll(
+                    PageRequest.of(page, REINDEX_BATCH_SIZE, Sort.by("id")));
+
+            if (userPage.isEmpty()) {
+                break;
+            }
+
+            // Filter for donors with valid geo location
+            List<User> donors = userPage.getContent().stream()
+                    .filter(User::isActive)
+                    .filter(User::canBeFound)
+                    .filter(user -> user.getRoles().stream()
+                            .anyMatch(role -> "ROLE_DONOR".equals(role.getName())))
+                    .filter(user -> user.getGeoLocation() != null
+                            && user.getGeoLocation().getLatitude() != null
+                            && user.getGeoLocation().getLongitude() != null)
+                    .toList();
+
+            List<String> hidden = userPage.getContent().stream()
+                    .filter(user -> !user.canBeFound())
+                    .map(user -> user.getId().toString())
+                    .toList();
+            if (!hidden.isEmpty()) {
+                registeredDonorDocumentRepository.deleteAllById(hidden);
+                hidden.forEach(donorGeoRedisService::remove);
+            }
+
+            if (!donors.isEmpty()) {
+                // Convert to RegisteredDonorDocument and save to ES
+                List<RegisteredDonorDocument> documents = donors.stream()
+                        .map(this::toRegisteredDonorDocument)
+                        .toList();
+
+                registeredDonorDocumentRepository.saveAll(documents);
+                donors.forEach(donor -> donorGeoRedisService.upsert(
+                        donor.getId().toString(),
+                        donor.getGeoLocation().getLatitude().doubleValue(),
+                        donor.getGeoLocation().getLongitude().doubleValue()));
+                totalIndexed += documents.size();
+                log.info("Re-indexed batch {}: {} donors (total: {})", page + 1, documents.size(), totalIndexed);
+            }
+
+            // Check if this was the last page
+            if (!userPage.hasNext()) {
+                break;
+            }
+            page++;
+        }
+
+        stopWatch.stop();
+        log.info("Completed full re-index: {} donors to Elasticsearch in {} ms",
+                totalIndexed, stopWatch.getTotalTimeMillis());
+
+        return totalIndexed;
+    }
+
+    /**
+     * Converts a User entity to RegisteredDonorDocument for ES indexing.
+     * This ensures all fields including isAvailable and geoUpdatedAt are properly set.
+     */
+    private RegisteredDonorDocument toRegisteredDonorDocument(User user) {
+        RegisteredDonorDocument doc = new RegisteredDonorDocument();
+        doc.setId(user.getId().toString());
+        doc.setUsername(user.publicName());
+        doc.setBloodGroup(user.getBloodGroup() != null ? user.getBloodGroup().name() : null);
+        doc.setRoles(user.getRoles().stream().map(r -> r.getName()).toList());
+        doc.setIsVerified(user.getIsVerified() != null ? user.getIsVerified() : false);
+        doc.setIsAvailable(user.getIsAvailable() != null ? user.getIsAvailable() : true);
+        doc.setTotalDonations((long) (user.getTotalDonations() != null ? user.getTotalDonations().intValue() : 0));
+        doc.setRating(user.getRating() != null ? user.getRating() : 0.0);
+
+        if (user.getLastDonationDate() != null) {
+            doc.setLastDonationDate(user.getLastDonationDate());
+        }
+        if (user.getCreatedAt() != null) {
+            doc.setCreatedAt(user.getCreatedAt());
+        }
+        if (user.getUpdatedAt() != null) {
+            doc.setUpdatedAt(user.getUpdatedAt());
+        }
+
+        // Set geo location
+        if (user.getGeoLocation() != null) {
+            GeoPoint location = new GeoPoint(
+                    user.getGeoLocation().getLatitude().doubleValue(),
+                    user.getGeoLocation().getLongitude().doubleValue()
+            );
+            doc.setLocation(location);
+            doc.setCity(user.getGeoLocation().getCity());
+            doc.setDistrict(user.getGeoLocation().getDistrict());
+            doc.setCountry(user.getGeoLocation().getCountry());
+            doc.setZipcode(user.getGeoLocation().getZipcode());
+
+            // Set geoUpdatedAt - use existing value or current time
+            if (user.getGeoLocation().getGeoUpdatedAt() != null) {
+                doc.setGeoUpdatedAt(user.getGeoLocation().getGeoUpdatedAt().toEpochMilli());
+            } else {
+                doc.setGeoUpdatedAt(Instant.now().toEpochMilli());
+            }
+        }
+
+        return doc;
+    }
+
+    @Override
+    public HomeDashboardResponse getHomeDashboard(HomeDashboardRequest request) {
+        if (request == null || request.getLatitude() == null || request.getLongitude() == null) {
+            throw new IllegalArgumentException("latitude and longitude are required for home dashboard");
+        }
+
+        double latitude = request.getLatitude();
+        double longitude = request.getLongitude();
+        double maxRadius = request.getMaxRadiusKm() != null ? request.getMaxRadiusKm() : 10.0;
+        int nearbyLimit = request.getNearbyDonorLimit() != null ? request.getNearbyDonorLimit() : 10;
+
+        StopWatch stopWatch = new StopWatch("Home Dashboard");
+        stopWatch.start();
+
+        // Execute nearby donors search and blood group aggregation in parallel using dedicated executor
+        CompletableFuture<NearbyDonorSearchResponse> nearbyDonorsFuture = CompletableFuture.supplyAsync(() -> {
+            NearbyDonorSearchRequest nearbyRequest = new NearbyDonorSearchRequest();
+            nearbyRequest.setLatitude(latitude);
+            nearbyRequest.setLongitude(longitude);
+            nearbyRequest.setIsAvailable(true);
+            nearbyRequest.setMaxRadiusKm(maxRadius);
+            nearbyRequest.setLength(nearbyLimit);
+            return searchNearbyDonors(nearbyRequest);
+        }, dashboardExecutor);
+
+        CompletableFuture<Map<String, Long>> bloodGroupCountsFuture = CompletableFuture.supplyAsync(() ->
+            userElasticSearchCustomRepository.getBloodGroupCountsWithinRadius(
+                    latitude, longitude, maxRadius, defaultMaxLocationAgeDays),
+            dashboardExecutor
+        );
+
+        try {
+            NearbyDonorSearchResponse nearbyResult = nearbyDonorsFuture.get();
+            Map<String, Long> bloodGroupCounts = bloodGroupCountsFuture.get();
+
+            stopWatch.stop();
+
+            HomeDashboardResponse response = HomeDashboardResponse.builder()
+                    .nearbyDonors(nearbyResult.getDonors())
+                    .totalNearbyDonors(nearbyResult.getTotalHits())
+                    .bloodGroupCounts(bloodGroupCounts)
+                    .latitude(latitude)
+                    .longitude(longitude)
+                    .searchRadiusKm(nearbyResult.getSearchRadiusKm())
+                    .timeMs(stopWatch.getTotalTimeMillis())
+                    .build();
+
+            log.info("Home dashboard loaded in {} ms: {} nearby donors, {} blood groups",
+                    stopWatch.getTotalTimeMillis(), nearbyResult.getTotalHits(), bloodGroupCounts.size());
+            return response;
+        } catch (InterruptedException e) {
+            log.error("Home dashboard loading interrupted", e);
+            Thread.currentThread().interrupt();
+            throw new ElasticSearchOperationException("Home dashboard loading was interrupted", e);
+        } catch (ExecutionException e) {
+            log.error("Error loading home dashboard", e);
+            throw new ElasticSearchOperationException("Failed to load home dashboard", e.getCause());
+        }
     }
 }

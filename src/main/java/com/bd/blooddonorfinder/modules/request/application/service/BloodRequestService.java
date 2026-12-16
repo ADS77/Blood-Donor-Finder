@@ -27,11 +27,19 @@ public interface BloodRequestService {
     BloodRequestViewDto getRequest(UUID requestId, UUID callerId);
 
     /**
-     * Requester cancels their own request: PENDING → CANCELLED. Ownership and
-     * state guards live in the implementation; raced or wrong-state cancels
-     * are rejected.
+     * Requester cancels their own request: PENDING or ACCEPTED → CANCELLED.
+     * Donors still waiting to donate are notified and all chats are closed.
+     * Rejected once a donation is reported or the request is over.
      */
     RestApiResponse<BloodRequestViewDto> cancelRequest(UUID requesterId, UUID requestId);
+
+    /**
+     * System expiry: PENDING past its TTL → EXPIRED, with the requester and
+     * waiting donors notified and all chats closed.
+     *
+     * @return false when the request no longer qualifies
+     */
+    boolean expireRequest(UUID requestId);
 
     /**
      * A verified donor claims a PENDING request: PENDING → ACCEPTED, first
@@ -40,4 +48,15 @@ public interface BloodRequestService {
      * chat API, any time the request status {@link com.bd.blooddonorfinder.modules.notification.domain.model.RequestStatus#allowsChat() allows it}.
      */
     RestApiResponse<BloodRequestViewDto> acceptRequest(UUID requestId, UUID donorId);
+
+    /**
+     * Donor withdraws their acceptance before completing the donation.
+     * Only ACTIVE acceptances can be withdrawn. The request may need more donors
+     * after a withdrawal, reverting to PENDING if no active donors remain.
+     *
+     * @param requestId the blood request ID
+     * @param donorId   the authenticated donor's ID
+     * @param reason    optional reason for withdrawal
+     */
+    RestApiResponse<BloodRequestViewDto> withdrawAcceptance(UUID requestId, UUID donorId, String reason);
 }

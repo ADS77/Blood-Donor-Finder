@@ -8,7 +8,7 @@ import com.bd.blooddonorfinder.shared.security.filter.JwtAuthenticationFilter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.data.redis.core.StringRedisTemplate;
+import com.bd.blooddonorfinder.shared.ratelimit.RateLimiter;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -35,13 +35,11 @@ public class SecurityConfig {
     private final RestAuthEntryPoint authEntryPoint;
     private final RestAccessDeniedHandler accessDeniedHandler;
     private final CorsProperties corsProperties;
-    private final StringRedisTemplate redisTemplate;
+    private final RateLimiter rateLimiter;
 
     private static final String[] PUBLIC_ENDPOINTS_WITH_API_DOCS = {
             "/api/auth/**",
             "/api/public/**",
-            "/api/search/donors",
-            "/api/search/donors/nearby",
             // WebSocket handshake is public at the HTTP layer; STOMP CONNECT
             // frames are authenticated by StompAuthChannelInterceptor.
             "/ws/**",
@@ -56,8 +54,6 @@ public class SecurityConfig {
     private static final String[] PUBLIC_ENDPOINTS_NO_API_DOCS = {
             "/api/auth/**",
             "/api/public/**",
-            "/api/search/donors",
-            "/api/search/donors/nearby",
             "/ws/**",
             "/ws-sockjs/**",
             "/actuator/health/**",
@@ -80,12 +76,12 @@ public class SecurityConfig {
                           RestAuthEntryPoint authEntryPoint,
                           RestAccessDeniedHandler accessDeniedHandler,
                           CorsProperties corsProperties,
-                          StringRedisTemplate redisTemplate) {
+                          RateLimiter rateLimiter) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.authEntryPoint = authEntryPoint;
         this.accessDeniedHandler = accessDeniedHandler;
         this.corsProperties = corsProperties;
-        this.redisTemplate = redisTemplate;
+        this.rateLimiter = rateLimiter;
     }
 
     @Bean
@@ -98,6 +94,7 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers("/api/auth/sessions/**", "/api/auth/password/change").authenticated()
                         .requestMatchers(apiDocsPublic ? PUBLIC_ENDPOINTS_WITH_API_DOCS : PUBLIC_ENDPOINTS_NO_API_DOCS)
                         .permitAll()
                         .requestMatchers("/actuator/**").hasAnyRole("SYSTEM_ADMIN", "SUPER_ADMIN", "ORG_ADMIN")
@@ -126,7 +123,7 @@ public class SecurityConfig {
     @Bean
     public IpRateLimitFilter ipRateLimitFilter() {
         // registered here (not as a @Component) so it only runs once, inside the security chain
-        return new IpRateLimitFilter(redisTemplate, rateLimitEnabled, authRateLimitPerMinute, searchRateLimitPerMinute);
+        return new IpRateLimitFilter(rateLimiter, rateLimitEnabled, authRateLimitPerMinute, searchRateLimitPerMinute);
     }
 
     @Bean

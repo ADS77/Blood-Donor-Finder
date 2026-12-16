@@ -113,9 +113,8 @@ public class ChatSharingController {
     public ResponseEntity<Map<String, String>> reportChat(
             @PathVariable UUID chatId,
             @AuthenticationPrincipal UserPrincipal principal,
-            @RequestParam UUID reportedUserId,
             @Valid @RequestBody ChatReportRequest request) {
-        chatReportService.reportChat(chatId, principal.getId(), reportedUserId, request);
+        chatReportService.reportChat(chatId, principal.getId(), request);
         return ResponseEntity.ok(Map.of("message", "Chat reported successfully"));
     }
 }

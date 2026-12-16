@@ -1,6 +1,7 @@
 package com.bd.blooddonorfinder.modules.user.domain.model;
 
 import com.bd.blooddonorfinder.modules.auth.domain.model.PiiToken;
+import com.bd.blooddonorfinder.modules.user.application.dto.PrivacySettingsDto;
 import com.bd.blooddonorfinder.shared.domain.BloodGroup;
 import com.bd.blooddonorfinder.shared.domain.GeoLocation;
 import com.bd.blooddonorfinder.shared.domain.GeoStatus;
@@ -18,6 +19,8 @@ import org.hibernate.type.SqlTypes;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Entity
 @Table(name = "app_user")
@@ -61,7 +64,7 @@ public class User {
     @Enumerated(EnumType.STRING)
     private BloodGroup bloodGroup;
 
-    @ManyToMany(fetch = FetchType.EAGER)
+    @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
             name = "user_roles",
             joinColumns = @JoinColumn(name = "user_id"),
@@ -149,17 +152,17 @@ public class User {
                 registerRequest.getFirstName(),
                 registerRequest.getLastName(),
                 registerRequest.getBloodGroup());
-        user.setGeoLocation(registerRequest.getGeoLocation() != null ? registerRequest.getGeoLocation() : null);
+        user.setGeoLocation(registerRequest.getGeoLocation() != null ? registerRequest.getGeoLocation().toGeoLocation() : null);
         user.setPassword(encodedPass);
         user.setPhoneToken(phoneToken);
         user.setEmailToken(emailToken);
-        user.setIsAvailable(true);
+        user.setIsAvailable(!Boolean.FALSE.equals(registerRequest.getIsAvailable()));
         user.setVersion(1L);
-        // geoStatus is server-owned: only the enrichment pipeline (or the
-        // device-update flow) confirms a position. A client-supplied
-        // geoStatus must never pre-confirm a self-reported location.
+        // Without device coordinates the town is looked up in the background
         if (user.getGeoLocation() != null) {
-            user.getGeoLocation().setGeoStatus(GeoStatus.PENDING);
+            boolean fromDevice = user.getGeoLocation().hasCoordinates();
+            user.getGeoLocation().setGeoStatus(fromDevice ? GeoStatus.COMPLETED : GeoStatus.PENDING);
+            user.getGeoLocation().setGeoUpdatedAt(fromDevice ? Instant.now() : null);
         }
         return user;
     }
@@ -179,6 +182,35 @@ public class User {
 
     public boolean isLocked() {
         return lockedUntil != null && Instant.now().isBefore(lockedUntil);
+    }
+
+    /** Off: absent from donor search, alerts and invitations. */
+    public boolean canBeFound() {
+        return allows(PrivacySettingsDto.DISCOVERABLE);
+    }
+
+    public boolean showsName() {
+        return allows(PrivacySettingsDto.SHOW_NAME);
+    }
+
+    public boolean showsDonationCount() {
+        return allows(PrivacySettingsDto.SHOW_DONATION_COUNT);
+    }
+
+    private boolean allows(String setting) {
+        return privacySettings == null || !Boolean.FALSE.equals(privacySettings.get(setting));
+    }
+
+    public String fullName() {
+        return Stream.of(firstName, lastName)
+                .filter(name -> name != null && !name.isBlank())
+                .map(String::trim)
+                .collect(Collectors.joining(" "));
+    }
+
+    /** The name for people this donor has not accepted a request from. */
+    public String publicName() {
+        return showsName() ? fullName() : "Donor #%04d".formatted(Math.floorMod(id.hashCode(), 10_000));
     }
 
     public void markVerified() {
@@ -209,16 +241,27 @@ public class User {
         this.enabled = enabled;
     }
 
+    /**
+     * JPA entity equality based on identifier only.
+     * Using mutable fields in equals/hashCode breaks JPA contract when entities
+     * are detached and reattached or stored in collections.
+     */
     @Override
     public boolean equals(Object o) {
         if (this == o) return true;
-        if (!(o instanceof User)) return false;
-        User user = (User) o;
-        return isActive() == user.isActive() && getFailedOtpAttempts() == user.getFailedOtpAttempts() && isEnabled() == user.isEnabled() && getId().equals(user.getId()) && getFirstName().equals(user.getFirstName()) && Objects.equals(getLastName(), user.getLastName()) && getPhoneToken().equals(user.getPhoneToken()) && getEmailToken().equals(user.getEmailToken()) && getPassword().equals(user.getPassword()) && getBloodGroup() == user.getBloodGroup() && getRoles().equals(user.getRoles()) && getIsVerified().equals(user.getIsVerified()) && getLockedUntil().equals(user.getLockedUntil()) && getIsAvailable().equals(user.getIsAvailable()) && Objects.equals(getLastDonationDate(), user.getLastDonationDate()) && getRating().equals(user.getRating()) && getTotalDonations().equals(user.getTotalDonations()) && Objects.equals(getImageUrl(), user.getImageUrl()) && Objects.equals(getGeoLocation(), user.getGeoLocation()) && getCreatedAt().equals(user.getCreatedAt()) && getUpdatedAt().equals(user.getUpdatedAt()) && getVersion().equals(user.getVersion());
+        if (!(o instanceof User user)) return false;
+        // Only compare by ID - entities with null ID are only equal if same instance
+        return id != null && id.equals(user.getId());
     }
 
+    /**
+     * Constant hashCode for JPA entities.
+     * This ensures entity can be safely stored in HashSet/HashMap even before
+     * ID is assigned (during persist) and after modifications.
+     */
     @Override
     public int hashCode() {
-        return Objects.hash(getId(), getFirstName(), getLastName(), getPhoneToken(), getEmailToken(), getPassword(), getBloodGroup(), getRoles(), getIsVerified(), isActive(), getFailedOtpAttempts(), getLockedUntil(), getIsAvailable(), getLastDonationDate(), getRating(), getTotalDonations(), getImageUrl(), getGeoLocation(), getCreatedAt(), getUpdatedAt(), getVersion(), isEnabled());
+        // Return constant to ensure consistent behavior across entity lifecycle
+        return getClass().hashCode();
     }
 }

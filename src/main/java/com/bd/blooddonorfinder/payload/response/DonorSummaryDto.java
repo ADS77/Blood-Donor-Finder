@@ -2,7 +2,6 @@ package com.bd.blooddonorfinder.payload.response;
 
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 
-import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -20,7 +19,6 @@ public record DonorSummaryDto(
         String bloodGroup,
         Boolean isVerified,
         Boolean isAvailable,
-        LocalDate lastDonationDate,
         Double rating,
         Long totalDonations,
         String city,
@@ -31,16 +29,22 @@ public record DonorSummaryDto(
         var geo = user.getGeoLocation();
         return new DonorSummaryDto(
                 user.getId(),
-                user.getFirstName() != null ? user.getFirstName() : "",
+                publicFirstName(user),
                 user.getBloodGroup() != null ? user.getBloodGroup().name() : null,
                 user.getIsVerified(),
                 user.getIsAvailable(),
-                user.getLastDonationDate() != null ? user.getLastDonationDate().toLocalDate() : null,
                 user.getRating(),
-                user.getTotalDonations(),
+                user.showsDonationCount() ? user.getTotalDonations() : null,
                 geo != null ? geo.getCity() : null,
                 geo != null ? geo.getDistrict() : null
         );
+    }
+
+    private static String publicFirstName(User user) {
+        if (!user.showsName()) {
+            return user.publicName();
+        }
+        return user.getFirstName() != null ? user.getFirstName() : "";
     }
 
     public static List<DonorSummaryDto> fromAll(List<User> users) {

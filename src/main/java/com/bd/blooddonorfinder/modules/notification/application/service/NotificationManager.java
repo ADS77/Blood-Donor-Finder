@@ -10,6 +10,9 @@ public interface NotificationManager {
 
     void notifyByMail(List<User> eligibleDonors, DonorSearchRequest donorSearchRequest);
 
+    /** Tells the owner of an account that someone tried to register with their email address or phone number. */
+    void notifyExistingAccount(User owner);
+
     /**
      * Daily digest — the only product-event email. One summary email per user
      * per day listing unread notifications (chat messages, acceptances,

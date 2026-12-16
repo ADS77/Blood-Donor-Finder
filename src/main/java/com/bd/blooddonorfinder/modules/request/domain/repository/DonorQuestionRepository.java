@@ -5,13 +5,14 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
 @Repository
 public interface DonorQuestionRepository extends JpaRepository<DonorQuestion, UUID> {
 
-    List<DonorQuestion> findByInvitationIdOrderByAskedAtAsc(UUID invitationId);
+    List<DonorQuestion> findByInvitationIdInOrderByAskedAtAsc(Collection<UUID> invitationIds);
 
     List<DonorQuestion> findByRequesterIdAndAnsweredAtIsNullOrderByAskedAtAsc(UUID requesterId);
 

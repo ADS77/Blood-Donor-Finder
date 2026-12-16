@@ -1,199 +1,120 @@
 package com.bd.blooddonorfinder.modules.user.application.service;
 
-import com.bd.blooddonorfinder.modules.auth.domain.repository.OtpCodeRepository;
-import com.bd.blooddonorfinder.modules.auth.domain.repository.auth.UserSessionRepository;
+import com.bd.blooddonorfinder.modules.auth.application.service.auth.TokenStorageService;
 import com.bd.blooddonorfinder.modules.chat.domain.repository.ChatRepository;
-import com.bd.blooddonorfinder.modules.notification.domain.repository.NotificationRepository;
+import com.bd.blooddonorfinder.modules.geosearch.application.service.es.ElasticSearchIndexService;
+import com.bd.blooddonorfinder.modules.geosearch.application.service.geo.DonorGeoRedisService;
+import com.bd.blooddonorfinder.modules.request.application.service.BloodRequestService;
+import com.bd.blooddonorfinder.modules.request.domain.model.AcceptanceStatus;
+import com.bd.blooddonorfinder.modules.request.domain.model.BloodRequest;
+import com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus;
 import com.bd.blooddonorfinder.modules.request.domain.repository.BloodRequestRepository;
+import com.bd.blooddonorfinder.modules.request.domain.repository.DonorAcceptanceRepository;
 import com.bd.blooddonorfinder.modules.request.domain.repository.InvitationRepository;
-import com.bd.blooddonorfinder.modules.request.domain.repository.es.BloodRequestSearchRepository;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
-import com.bd.blooddonorfinder.modules.user.domain.repository.UserBlockRepository;
 import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
+import com.bd.blooddonorfinder.shared.exception.InvalidOperationException;
+import com.bd.blooddonorfinder.shared.exception.UserNotFoundException;
 import com.bd.blooddonorfinder.shared.infrastructure.audit.AuditEvent;
 import com.bd.blooddonorfinder.shared.infrastructure.audit.audit.AuditService;
+import com.bd.blooddonorfinder.shared.utils.AfterCommit;
+import com.bd.blooddonorfinder.storage.StoragePort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
- * GDPR-compliant account deletion service.
- * Performs soft-delete with PII anonymization and cascading cleanup.
+ * Deletes an account for good. The user row stays, without anything personal,
+ * because other people's donations and chats point at it.
  */
 @Service
 @Slf4j
 @RequiredArgsConstructor
 public class AccountDeletionService {
 
-    private static final String DELETED_USER_PREFIX = "deleted_user_";
-    private static final String ANONYMIZED_EMAIL_DOMAIN = "@deleted.local";
+    private static final String WITHDRAWAL_REASON = "The donor deleted their account";
+    private static final Set<RequestStatus> UNDER_REVIEW =
+            Set.of(RequestStatus.PENDING_APPROVAL, RequestStatus.DISPUTED);
+    private static final Set<RequestStatus> CANCELLABLE =
+            Set.of(RequestStatus.PENDING, RequestStatus.ACCEPTED);
 
     private final UserRepository userRepository;
-    private final ChatRepository chatRepository;
-    private final NotificationRepository notificationRepository;
-    private final InvitationRepository invitationRepository;
     private final BloodRequestRepository bloodRequestRepository;
-    private final UserBlockRepository userBlockRepository;
-    private final OtpCodeRepository otpCodeRepository;
-    private final UserSessionRepository userSessionRepository;
-    private final BloodRequestSearchRepository bloodRequestSearchRepository;
+    private final DonorAcceptanceRepository donorAcceptanceRepository;
+    private final BloodRequestService bloodRequestService;
+    private final InvitationRepository invitationRepository;
+    private final ChatRepository chatRepository;
+    private final UserAnonymizer userAnonymizer;
+    private final TokenStorageService tokenStorageService;
+    private final ElasticSearchIndexService elasticSearchIndexService;
+    private final DonorGeoRedisService donorGeoRedisService;
+    private final StoragePort storage;
     private final AuditService auditService;
-    private final StringRedisTemplate redisTemplate;
 
-    /**
-     * Soft-deletes a user account with PII anonymization.
-     * This operation is IRREVERSIBLE.
-     *
-     * @param userId the user ID to delete
-     * @param ipAddress the IP address of the request (for audit)
-     * @param userAgent the user agent of the request (for audit)
-     */
+    /** Cannot be undone. Refused while a reported donation still waits for an answer. */
     @Transactional
     public void deleteAccount(UUID userId, String ipAddress, String userAgent) {
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+        User user = userRepository.findByIdForUpdate(userId)
+                .filter(User::isActive)
+                .orElseThrow(() -> new UserNotFoundException("User not found"));
+        List<BloodRequest> acceptedRequests = findRequestsWaitingForDonor(userId);
+        requireNoDonationUnderReview(userId, acceptedRequests);
 
-        if (!user.isActive()) {
-            log.warn("Account deletion requested for already-inactive user: {}", userId);
-            return;
-        }
+        // The normal cancel and withdraw paths, so the other side is told
+        acceptedRequests.forEach(request ->
+                bloodRequestService.withdrawAcceptance(request.getId(), userId, WITHDRAWAL_REASON));
+        bloodRequestRepository.findIdsByRequesterAndStatusIn(userId, CANCELLABLE)
+                .forEach(requestId -> bloodRequestService.cancelRequest(userId, requestId));
+        invitationRepository.cancelAllPendingForUser(userId);
+        chatRepository.closeAllChatsForUser(userId);
 
-        log.info("Starting account deletion for userId={}", userId);
-        auditService.log(AuditEvent.ACCOUNT_DELETION_REQUESTED, userId, ipAddress, userAgent,
-                "{\"status\":\"started\"}");
+        List<UserDataEraser.StoredFile> files = userAnonymizer.anonymize(user);
 
-        try {
-            LocalDateTime now = LocalDateTime.now();
+        AfterCommit.run(() -> finish(userId, files, ipAddress, userAgent));
+    }
 
-            // 1. Close active chats
-            int closedChats = chatRepository.closeAllChatsForUser(userId);
-            log.debug("Closed {} chats for user {}", closedChats, userId);
+    private List<BloodRequest> findRequestsWaitingForDonor(UUID userId) {
+        return donorAcceptanceRepository
+                .findByDonorIdAndStatusOrderByAcceptedAtDesc(userId, AcceptanceStatus.ACTIVE).stream()
+                .map(acceptance -> acceptance.getRequest())
+                .filter(request -> !request.getStatus().isTerminal())
+                .toList();
+    }
 
-            // 2. Cancel pending invitations (sent and received)
-            int cancelledInvitations = invitationRepository.cancelAllPendingForUser(userId);
-            log.debug("Cancelled {} invitations for user {}", cancelledInvitations, userId);
-
-            // 3. Mark pending blood requests as cancelled
-            int cancelledRequests = bloodRequestRepository.cancelAllPendingForUser(userId);
-            log.debug("Cancelled {} requests for user {}", cancelledRequests, userId);
-
-            // 4. Delete notifications
-            int deletedNotifications = notificationRepository.deleteAllForUser(userId);
-            log.debug("Deleted {} notifications for user {}", deletedNotifications, userId);
-
-            // 5. Clear blocked users (both directions)
-            userBlockRepository.deleteAllForUser(userId);
-            log.debug("Cleared blocked user relationships for user {}", userId);
-
-            // 6. Delete OTP codes
-            otpCodeRepository.deleteAllForUser(userId);
-            log.debug("Deleted OTP codes for user {}", userId);
-
-            // 7. Revoke all sessions
-            userSessionRepository.revokeAllForUser(userId, now);
-            log.debug("Revoked all sessions for user {}", userId);
-
-            // 8. Clear Redis cache entries
-            clearRedisEntries(userId);
-
-            // 9. Anonymize PII and soft-delete
-            anonymizeUser(user);
-            userRepository.save(user);
-
-            // 10. Update Elasticsearch indices
-            updateSearchIndices(userId);
-
-            auditService.log(AuditEvent.ACCOUNT_DELETED, userId, ipAddress, userAgent,
-                    "{\"status\":\"completed\",\"closedChats\":" + closedChats +
-                            ",\"cancelledInvitations\":" + cancelledInvitations +
-                            ",\"cancelledRequests\":" + cancelledRequests + "}");
-
-            log.info("Account deletion completed for userId={}", userId);
-
-        } catch (Exception e) {
-            log.error("Account deletion failed for userId={}: {}", userId, e.getMessage(), e);
-            auditService.log(AuditEvent.ACCOUNT_DELETION_FAILED, userId, ipAddress, userAgent,
-                    "{\"error\":\"" + e.getMessage().replace("\"", "'") + "\"}");
-            throw new RuntimeException("Account deletion failed", e);
+    /** Deleting now would cost the donor the credit for a donation already made. */
+    private void requireNoDonationUnderReview(UUID userId, List<BloodRequest> acceptedRequests) {
+        boolean asRequester = bloodRequestRepository.countByRequester_IdAndStatusIn(userId, UNDER_REVIEW) > 0;
+        boolean asDonor = acceptedRequests.stream()
+                .filter(request -> UNDER_REVIEW.contains(request.getStatus()))
+                .anyMatch(request -> request.getAcceptedDonor() != null
+                        && userId.equals(request.getAcceptedDonor().getId()));
+        if (asRequester || asDonor) {
+            throw new InvalidOperationException(
+                    "A donation is still waiting to be confirmed. You can delete your account once that is settled.");
         }
     }
 
-    /**
-     * Anonymizes all PII fields on the user record.
-     */
-    private void anonymizeUser(User user) {
-        String anonymousId = DELETED_USER_PREFIX + UUID.randomUUID().toString().substring(0, 8);
-
-        // Clear identifiable fields
-        user.setFirstName(anonymousId);
-        user.setLastName(null);
-        user.setActive(false);
-        user.setIsVerified(false);
-        user.setIsAvailable(false);
-
-        // Clear PII tokens (the tokens themselves are not deleted to maintain referential integrity,
-        // but the user record no longer references them)
-        user.setEmailToken(null);
-        user.setPhoneToken(null);
-
-        // Clear location data
-        if (user.getGeoLocation() != null) {
-            user.getGeoLocation().setAddress(null);
-            user.getGeoLocation().setCity(null);
-            user.getGeoLocation().setDistrict(null);
-            user.getGeoLocation().setZipcode(null);
-            user.getGeoLocation().setLatitude(null);
-            user.getGeoLocation().setLongitude(null);
-        }
-
-        // Mark deletion timestamp
-        user.setUpdatedAt(LocalDateTime.now());
-
-        log.debug("Anonymized user record for userId={}", user.getId());
+    /** The account is gone by now, so one failing system must not keep the others from being cleaned up. */
+    private void finish(UUID userId, List<UserDataEraser.StoredFile> files, String ipAddress, String userAgent) {
+        attempt(userId, "revoke tokens", () -> tokenStorageService.revokeAllTokensForUser(userId.toString()));
+        attempt(userId, "leave donor search", () -> elasticSearchIndexService.removeDonor(userId));
+        attempt(userId, "forget position", () -> donorGeoRedisService.remove(userId.toString()));
+        files.forEach(file -> attempt(userId, "delete file " + file.objectKey(),
+                () -> storage.delete(file.bucket(), file.objectKey())));
+        auditService.log(AuditEvent.ACCOUNT_DELETED, userId, ipAddress, userAgent);
+        log.info("Account deleted, userId={}", userId);
     }
 
-    /**
-     * Clears Redis entries associated with the user.
-     */
-    private void clearRedisEntries(UUID userId) {
+    private void attempt(UUID userId, String step, Runnable action) {
         try {
-            // Clear rate limit keys
-            redisTemplate.delete("chat:rl:" + userId);
-            redisTemplate.delete("auth:failure:" + userId);
-
-            // Clear cached profile
-            String profileKey = "sondhan::user_profiles::" + userId;
-            redisTemplate.delete(profileKey);
-
-            // Clear geo cache (if using Redis GEO)
-            String geoKey = "geo:donors";
-            redisTemplate.opsForZSet().remove(geoKey, userId.toString());
-
-            log.debug("Cleared Redis entries for user {}", userId);
-        } catch (Exception e) {
-            log.warn("Failed to clear some Redis entries for user {}: {}", userId, e.getMessage());
-            // Non-fatal: Redis cleanup failure shouldn't block deletion
-        }
-    }
-
-    /**
-     * Updates Elasticsearch indices to remove/anonymize user data.
-     */
-    private void updateSearchIndices(UUID userId) {
-        try {
-            // Remove user's blood requests from search index
-            // The actual ES operations are handled by the repository
-            bloodRequestSearchRepository.delete(userId.toString());
-
-            log.debug("Updated search indices for user {}", userId);
-        } catch (Exception e) {
-            log.warn("Failed to update search indices for user {}: {}", userId, e.getMessage());
-            // Non-fatal: ES cleanup can be reconciled later
+            action.run();
+        } catch (RuntimeException e) {
+            log.error("Account deletion could not {}, userId={}", step, userId, e);
         }
     }
 }

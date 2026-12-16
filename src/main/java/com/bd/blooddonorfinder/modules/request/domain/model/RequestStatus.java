@@ -9,9 +9,22 @@ public enum RequestStatus {
     FULFILLED,
     /** Requester rejected the completion claim — needs manual/admin resolution. */
     DISPUTED,
-    /** TTL passed with no donor accepting — set by the escalation worker. */
+    /** TTL passed before enough donors accepted — set by the escalation worker. */
     EXPIRED,
     CANCELLED;
+
+    /** Whether the request is over: fulfilled, cancelled or expired. */
+    public boolean isTerminal() {
+        return this == FULFILLED || this == CANCELLED || this == EXPIRED;
+    }
+
+    /**
+     * Whether the requester may still cancel. Once a donor reports a donation
+     * it has to be confirmed or disputed instead, so their credit is not lost.
+     */
+    public boolean allowsCancel() {
+        return this == PENDING || this == ACCEPTED;
+    }
 
     /**
      * Whether the request lifecycle permits a private conversation. Chat is a

@@ -1,5 +1,8 @@
 package com.bd.blooddonorfinder.modules.donation.application.service;
 
+import com.bd.blooddonorfinder.shared.exception.ResourceNotFoundException;
+import com.bd.blooddonorfinder.shared.exception.InvalidOperationException;
+import com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus;
 import com.bd.blooddonorfinder.modules.donation.application.dto.AddClarificationRequest;
 import com.bd.blooddonorfinder.modules.donation.application.dto.DisputeClarificationDto;
 import com.bd.blooddonorfinder.modules.donation.domain.model.DisputeClarification;
@@ -16,7 +19,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 @Service
 @Slf4j
@@ -27,21 +29,23 @@ public class DisputeService {
     private final BloodRequestRepository requestRepository;
     private final UserRepository userRepository;
 
+    /** The author's role follows from the request itself, never from the client. */
     @Transactional
-    public DisputeClarificationDto addClarification(UUID requestId, UUID userId,
-                                                   DisputeClarificationRole role,
+    public DisputeClarificationDto addClarification(UUID requestId, UUID userId, boolean isAdmin,
                                                    AddClarificationRequest request) {
-        BloodRequest bloodRequest = requestRepository.findById(requestId)
-                .orElseThrow(() -> new RuntimeException("Request not found"));
+        BloodRequest bloodRequest = findRequest(requestId);
+        DisputeClarificationRole role = resolveRole(bloodRequest, userId, isAdmin);
+        if (bloodRequest.getStatus() != RequestStatus.DISPUTED) {
+            throw new InvalidOperationException("This donation is not in dispute");
+        }
 
         User user = userRepository.findById(userId)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User", userId));
 
         DisputeClarification clarification = DisputeClarification.of(
-                bloodRequest, user, role, request.getMessage()
-        );
+                bloodRequest, user, role, request.getMessage().trim());
         clarification.setAttachments(request.getAttachments());
-        clarification.setIsVisibleToOtherParty(request.getIsVisibleToOtherParty());
+        clarification.setIsVisibleToOtherParty(!Boolean.FALSE.equals(request.getIsVisibleToOtherParty()));
 
         clarification = clarificationRepository.save(clarification);
         log.info("Clarification added to request {} by user {} as {}", requestId, userId, role);
@@ -50,11 +54,50 @@ public class DisputeService {
     }
 
     @Transactional(readOnly = true)
-    public List<DisputeClarificationDto> getDisputeThread(UUID requestId) {
-        return clarificationRepository.findByRequestIdOrderByCreatedAtAsc(requestId)
-                .stream()
+    public List<DisputeClarificationDto> getDisputeThread(UUID requestId, UUID callerId, boolean isAdmin) {
+        BloodRequest request = findRequest(requestId);
+        DisputeClarificationRole role = resolveRole(request, callerId, isAdmin);
+        return clarificationRepository.findByRequestIdOrderByCreatedAtAsc(requestId).stream()
+                .filter(clarification -> isVisibleTo(clarification, request, callerId, role))
                 .map(this::toDto)
-                .collect(Collectors.toList());
+                .toList();
+    }
+
+    private BloodRequest findRequest(UUID requestId) {
+        return requestRepository.findById(requestId)
+                .orElseThrow(() -> new ResourceNotFoundException("BloodRequest", requestId));
+    }
+
+    /** A dispute is between the requester and the donor under review; other donors take no part. */
+    private static DisputeClarificationRole resolveRole(BloodRequest request, UUID userId, boolean isAdmin) {
+        if (request.getRequester().getId().equals(userId)) {
+            return DisputeClarificationRole.REQUESTER;
+        }
+        if (request.getAcceptedDonor() != null && request.getAcceptedDonor().getId().equals(userId)) {
+            return DisputeClarificationRole.DONOR;
+        }
+        if (isAdmin) {
+            return DisputeClarificationRole.ADMIN;
+        }
+        // Same answer as for an unknown id, so request ids cannot be probed
+        throw new ResourceNotFoundException("BloodRequest", request.getId());
+    }
+
+    private static boolean isVisibleTo(DisputeClarification clarification, BloodRequest request,
+                                       UUID callerId, DisputeClarificationRole role) {
+        if (role == DisputeClarificationRole.ADMIN || clarification.getAuthor().getId().equals(callerId)) {
+            return true;
+        }
+        if (Boolean.FALSE.equals(clarification.getIsVisibleToOtherParty())) {
+            return false;
+        }
+        return role == DisputeClarificationRole.REQUESTER || isFromCurrentDispute(clarification, request);
+    }
+
+    /** Each donor of a request is reviewed in turn, and an earlier donor's dispute is not the next one's concern. */
+    private static boolean isFromCurrentDispute(DisputeClarification clarification, BloodRequest request) {
+        return request.getStatus() == RequestStatus.DISPUTED && request.getDisputedAt() != null
+                && !clarification.getCreatedAt().isBefore(request.getDisputedAt());
     }
 
     private DisputeClarificationDto toDto(DisputeClarification clarification) {

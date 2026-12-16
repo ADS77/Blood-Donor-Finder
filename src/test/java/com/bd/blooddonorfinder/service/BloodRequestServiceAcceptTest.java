@@ -1,13 +1,21 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.user.application.service.BlockService;
+import com.bd.blooddonorfinder.modules.chat.application.service.ChatService;
 import com.bd.blooddonorfinder.modules.notification.application.service.NotificationService;
 import com.bd.blooddonorfinder.modules.notification.domain.model.NotificationType;
 import com.bd.blooddonorfinder.modules.request.application.dto.BloodRequestViewDto;
 import com.bd.blooddonorfinder.modules.request.application.service.BloodRequestServiceImpl;
+import com.bd.blooddonorfinder.modules.request.application.service.RequestDeadlinePolicy;
 import com.bd.blooddonorfinder.modules.request.domain.model.BloodRequest;
 import com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus;
 import com.bd.blooddonorfinder.modules.request.domain.repository.BloodRequestRepository;
+import com.bd.blooddonorfinder.modules.request.domain.repository.DonorAcceptanceRepository;
+import com.bd.blooddonorfinder.modules.request.domain.repository.InvitationRepository;
+import com.bd.blooddonorfinder.modules.request.domain.repository.RequestScheduleRepository;
 import com.bd.blooddonorfinder.modules.request.domain.repository.es.BloodRequestSearchRepository;
+import com.bd.blooddonorfinder.modules.request.domain.model.DonorAcceptance;
+import com.bd.blooddonorfinder.modules.request.domain.model.AcceptanceStatus;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
 import com.bd.blooddonorfinder.payload.response.RestApiResponse;
@@ -46,33 +54,65 @@ class BloodRequestServiceAcceptTest {
     @Mock
     private BloodRequestRepository bloodRequestRepository;
     @Mock
+    private DonorAcceptanceRepository donorAcceptanceRepository;
+    @Mock
+    private InvitationRepository invitationRepository;
+    @Mock
+    private RequestScheduleRepository scheduleRepository;
+    @Mock
+    private ChatService chatService;
+    @Mock
     private UserRepository userRepository;
     @Mock
     private NotificationService notificationService;
     @Mock
     private BloodRequestSearchRepository bloodRequestSearchRepository;
 
+    @Mock
+    private BlockService blockService;
+
     private BloodRequestServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new BloodRequestServiceImpl(bloodRequestRepository, userRepository, notificationService, bloodRequestSearchRepository);
+        service = new BloodRequestServiceImpl(bloodRequestRepository, donorAcceptanceRepository, invitationRepository, scheduleRepository, userRepository, chatService, notificationService, bloodRequestSearchRepository,
+                new RequestDeadlinePolicy(72, 24, 6, 30),
+                blockService);
+    }
+
+    @Test
+    void accept_readsAsNotFoundWhenEitherBlockedTheOther() {
+        User requester = user("Requester");
+        User donor = user("Donor");
+        BloodRequest request = request(requester, RequestStatus.PENDING, 1);
+        when(userRepository.findById(donor.getId())).thenReturn(Optional.of(donor));
+        when(bloodRequestRepository.findForUpdateById(request.getId())).thenReturn(Optional.of(request));
+        when(blockService.isBlockedBetween(donor.getId(), requester.getId())).thenReturn(true);
+
+        AuthException error = assertThrows(AuthException.class,
+                () -> service.acceptRequest(request.getId(), donor.getId()));
+
+        assertEquals(ErrorCode.REQUEST_NOT_FOUND, error.getErrorCode());
+        verify(donorAcceptanceRepository, never()).save(any());
     }
 
     @Test
     void accept_claimsRequestAndAdvertisesChatWithoutCreatingIt() {
         User requester = user("Requester");
         User donor = user("Donor");
-        BloodRequest request = request(requester, RequestStatus.PENDING);
+        BloodRequest request = request(requester, RequestStatus.PENDING, 1); // 1 unit needed
 
         when(userRepository.findById(donor.getId())).thenReturn(Optional.of(donor));
-        when(bloodRequestRepository.findWithParticipantsById(request.getId())).thenReturn(Optional.of(request));
-        when(bloodRequestRepository.acceptAtomically(eq(request.getId()), eq(donor), any(Instant.class)))
-                .thenReturn(1);
+        when(bloodRequestRepository.findForUpdateById(request.getId())).thenReturn(Optional.of(request));
+        when(donorAcceptanceRepository.existsByRequestIdAndDonorIdAndStatus(
+                request.getId(), donor.getId(), AcceptanceStatus.ACTIVE)).thenReturn(false);
+        when(donorAcceptanceRepository.save(any(DonorAcceptance.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(bloodRequestRepository.save(any(BloodRequest.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         RestApiResponse<BloodRequestViewDto> response = service.acceptRequest(request.getId(), donor.getId());
 
         BloodRequestViewDto view = response.getSuccess().getData();
+        // With 1 unit needed and 1 acceptance, request should be fully met (ACCEPTED)
         assertEquals(RequestStatus.ACCEPTED.name(), view.status());
         assertEquals(donor.getId(), view.acceptedDonorId());
         assertTrue(view.chatAvailable());
@@ -83,6 +123,7 @@ class BloodRequestServiceAcceptTest {
         // not exist yet. Chat creation is now an explicit chat-API operation.
         verify(notificationService).notify(eq(requester.getId()), eq(NotificationType.REQUEST_ACCEPTED),
                 eq(request.getId()), anyMap());
+        verify(donorAcceptanceRepository).save(any(DonorAcceptance.class));
     }
 
     @Test
@@ -99,15 +140,36 @@ class BloodRequestServiceAcceptTest {
     }
 
     @Test
-    void accept_losesGracefullyWhenAnotherDonorWon() {
+    void accept_rejectsWhenDonorAlreadyAccepted() {
         User requester = user("Requester");
         User donor = user("Donor");
-        BloodRequest request = request(requester, RequestStatus.PENDING);
+        BloodRequest request = request(requester, RequestStatus.PENDING, 2); // 2 units needed
 
         when(userRepository.findById(donor.getId())).thenReturn(Optional.of(donor));
-        when(bloodRequestRepository.findWithParticipantsById(request.getId())).thenReturn(Optional.of(request));
-        when(bloodRequestRepository.acceptAtomically(eq(request.getId()), eq(donor), any(Instant.class)))
-                .thenReturn(0);
+        when(bloodRequestRepository.findForUpdateById(request.getId())).thenReturn(Optional.of(request));
+        // This donor has already accepted
+        when(donorAcceptanceRepository.existsByRequestIdAndDonorIdAndStatus(
+                request.getId(), donor.getId(), AcceptanceStatus.ACTIVE)).thenReturn(true);
+
+        AuthException error = assertThrows(AuthException.class,
+                () -> service.acceptRequest(request.getId(), donor.getId()));
+
+        assertEquals(ErrorCode.INVALID_REQUEST, error.getErrorCode());
+        verify(notificationService, never()).notify(any(), any(), any(), anyMap());
+    }
+
+    @Test
+    void accept_rejectsWhenRequestFullyMet() {
+        User requester = user("Requester");
+        User donor = user("Donor");
+        BloodRequest request = request(requester, RequestStatus.PENDING, 1);
+        // Simulate already has 1 acceptance (fully met)
+        request.setActiveAcceptedCount(1);
+
+        when(userRepository.findById(donor.getId())).thenReturn(Optional.of(donor));
+        when(bloodRequestRepository.findForUpdateById(request.getId())).thenReturn(Optional.of(request));
+        when(donorAcceptanceRepository.existsByRequestIdAndDonorIdAndStatus(
+                request.getId(), donor.getId(), AcceptanceStatus.ACTIVE)).thenReturn(false);
 
         AuthException error = assertThrows(AuthException.class,
                 () -> service.acceptRequest(request.getId(), donor.getId()));
@@ -119,16 +181,41 @@ class BloodRequestServiceAcceptTest {
     @Test
     void accept_doesNotReportChatForCancelledRequest() {
         User requester = user("Requester");
-        BloodRequest request = request(requester, RequestStatus.CANCELLED);
+        BloodRequest request = request(requester, RequestStatus.CANCELLED, 1);
 
         assertFalse(BloodRequestViewDto.from(request).chatAvailable());
     }
 
-    private static BloodRequest request(User requester, RequestStatus status) {
+    @Test
+    void accept_allowsMultipleDonorsForMultiUnitRequest() {
+        User requester = user("Requester");
+        User donor = user("Donor");
+        BloodRequest request = request(requester, RequestStatus.PENDING, 3); // 3 units needed, 0 accepted
+
+        when(userRepository.findById(donor.getId())).thenReturn(Optional.of(donor));
+        when(bloodRequestRepository.findForUpdateById(request.getId())).thenReturn(Optional.of(request));
+        when(donorAcceptanceRepository.existsByRequestIdAndDonorIdAndStatus(
+                request.getId(), donor.getId(), AcceptanceStatus.ACTIVE)).thenReturn(false);
+        when(donorAcceptanceRepository.save(any(DonorAcceptance.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(bloodRequestRepository.save(any(BloodRequest.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        RestApiResponse<BloodRequestViewDto> response = service.acceptRequest(request.getId(), donor.getId());
+
+        BloodRequestViewDto view = response.getSuccess().getData();
+        // With 3 units needed and 1 acceptance, request should still be PENDING
+        assertEquals(RequestStatus.PENDING.name(), view.status());
+        assertEquals(1, view.acceptedCount());
+        assertEquals(2, view.remainingUnits());
+        assertTrue(view.chatAvailable()); // Chat available once at least 1 donor accepts
+    }
+
+    private static BloodRequest request(User requester, RequestStatus status, int requiredQuantity) {
         BloodRequest request = new BloodRequest();
         request.setId(UUID.randomUUID());
         request.setRequester(requester);
         request.setStatus(status);
+        request.setRequiredQuantity(requiredQuantity);
+        request.setActiveAcceptedCount(0);
         return request;
     }
 

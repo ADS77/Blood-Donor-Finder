@@ -1,10 +1,11 @@
 package com.bd.blooddonorfinder.modules.trust.application.service;
 
+import com.bd.blooddonorfinder.shared.exception.ResourceNotFoundException;
+import com.bd.blooddonorfinder.shared.exception.InvalidOperationException;
+import java.util.Locale;
 import com.bd.blooddonorfinder.modules.trust.application.dto.CreateReportRequest;
 import com.bd.blooddonorfinder.modules.trust.application.dto.ReportDto;
 import com.bd.blooddonorfinder.modules.trust.domain.model.Report;
-import com.bd.blooddonorfinder.modules.trust.domain.model.ReportCategory;
-import com.bd.blooddonorfinder.modules.trust.domain.model.ReportEntityType;
 import com.bd.blooddonorfinder.modules.trust.domain.model.ReportStatus;
 import com.bd.blooddonorfinder.modules.trust.domain.repository.ReportRepository;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
@@ -31,26 +32,25 @@ public class ReportService {
         // Check if user already reported this entity
         if (reportRepository.existsByReporterIdAndReportedEntityTypeAndReportedEntityId(
                 reporterId,
-                ReportEntityType.valueOf(request.getReportedEntityType()),
+                request.getReportedEntityType(),
                 request.getReportedEntityId())) {
-            throw new RuntimeException("You have already reported this " +
-                    request.getReportedEntityType().toLowerCase());
+            throw new InvalidOperationException("You have already reported this " +
+                    request.getReportedEntityType().name().toLowerCase(Locale.ROOT));
         }
 
         User reporter = userRepository.findById(reporterId)
-                .orElseThrow(() -> new RuntimeException("Reporter not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Reporter not found"));
 
         Report report = new Report();
         report.setReporter(reporter);
-        report.setReportedEntityType(ReportEntityType.valueOf(request.getReportedEntityType()));
+        report.setReportedEntityType(request.getReportedEntityType());
         report.setReportedEntityId(request.getReportedEntityId());
-        report.setCategory(ReportCategory.valueOf(request.getCategory()));
+        report.setCategory(request.getCategory());
         report.setDescription(request.getDescription());
-        report.setPriority(request.getPriority());
 
         if (request.getReportedUserId() != null) {
             User reportedUser = userRepository.findById(request.getReportedUserId())
-                    .orElseThrow(() -> new RuntimeException("Reported user not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException("Reported user not found"));
             report.setReportedUser(reportedUser);
         }
 
@@ -81,10 +81,10 @@ public class ReportService {
     @Transactional
     public void resolveReport(UUID reportId, UUID adminId, String notes, String action) {
         Report report = reportRepository.findById(reportId)
-                .orElseThrow(() -> new RuntimeException("Report not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Report not found"));
 
         User admin = userRepository.findById(adminId)
-                .orElseThrow(() -> new RuntimeException("Admin not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Admin not found"));
 
         report.resolve(admin, notes, action);
         reportRepository.save(report);

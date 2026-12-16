@@ -4,6 +4,8 @@ import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.DistanceUnit;
 import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.SortOrder;
+import co.elastic.clients.elasticsearch._types.aggregations.Aggregation;
+import co.elastic.clients.elasticsearch._types.aggregations.StringTermsBucket;
 import co.elastic.clients.elasticsearch._types.query_dsl.BoolQuery;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 import co.elastic.clients.elasticsearch.core.SearchRequest;
@@ -36,7 +38,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
@@ -87,11 +91,11 @@ public class UserElasticSearchCustomRepositoryImpl implements UserElasticSearchC
             throw new IllegalArgumentException("latitude, longitude and radiusKm are required for geo donor search");
         }
 
-        BoolQuery.Builder boolBuilder = new BoolQuery.Builder();
+        BoolQuery.Builder boolQueryBuilder = new BoolQuery.Builder();
         if (searchParams.getQueryModel() != null) {
-            boolBuilder.must(UserQueryModel.userQueryModelBuilder(searchParams.getQueryModel()));
+            boolQueryBuilder.must(UserQueryModel.userQueryModelBuilder(searchParams.getQueryModel()));
         }
-        boolBuilder.filter(f -> f.geoDistance(gd -> gd
+        boolQueryBuilder.filter(f -> f.geoDistance(gd -> gd
                 .field(GEO_LOCATION_FIELD)
                 .location(loc -> loc.latlon(ll -> ll
                         .lat(searchParams.getLatitude())
@@ -102,10 +106,10 @@ public class UserElasticSearchCustomRepositoryImpl implements UserElasticSearchC
             long cutoffMillis = Instant.now()
                     .minus(Duration.ofDays(searchParams.getMaxLocationAgeDays()))
                     .toEpochMilli();
-            boolBuilder.filter(buildFreshnessFilter(cutoffMillis));
+            boolQueryBuilder.filter(buildFreshnessFilter(cutoffMillis));
         }
 
-        Query query = Query.of(q -> q.bool(boolBuilder.build()));
+        Query query = Query.of(q -> q.bool(boolQueryBuilder.build()));
         log.info("Geo donor search query: center=({},{}) radius={}km maxLocationAgeDays={}",
                 searchParams.getLatitude(), searchParams.getLongitude(),
                 searchParams.getRadiusKm(), searchParams.getMaxLocationAgeDays());
@@ -280,5 +284,64 @@ public class UserElasticSearchCustomRepositoryImpl implements UserElasticSearchC
         if (fv.isBoolean()) return fv.booleanValue();
         if (fv.isString()) return fv.stringValue();
         return fv._toJsonString();
+    }
+
+    @Override
+    public Map<String, Long> getBloodGroupCountsWithinRadius(double latitude, double longitude,
+                                                              double radiusKm, Long maxLocationAgeDays) {
+        log.debug("Getting blood group counts within {} km of ({},{})", radiusKm, latitude, longitude);
+
+        BoolQuery.Builder boolBuilder = new BoolQuery.Builder();
+
+        // Filter: available donors only
+        boolBuilder.filter(f -> f.term(t -> t.field("isAvailable").value(true)));
+
+        // Filter: within geo radius
+        boolBuilder.filter(f -> f.geoDistance(gd -> gd
+                .field(GEO_LOCATION_FIELD)
+                .location(loc -> loc.latlon(ll -> ll.lat(latitude).lon(longitude)))
+                .distance(radiusKm + "km")));
+
+        // Filter: location freshness
+        if (maxLocationAgeDays != null && maxLocationAgeDays > 0) {
+            long cutoffMillis = Instant.now()
+                    .minus(Duration.ofDays(maxLocationAgeDays))
+                    .toEpochMilli();
+            boolBuilder.filter(buildFreshnessFilter(cutoffMillis));
+        }
+
+        Query query = Query.of(q -> q.bool(boolBuilder.build()));
+
+        SearchRequest searchRequest = SearchRequest.of(s -> s
+                .index(geoIndexName)
+                .query(query)
+                .size(0) // We only want aggregations, no hits
+                .aggregations("blood_group_counts", Aggregation.of(a -> a
+                        .terms(t -> t.field("bloodGroup").size(10)))));
+
+        StopWatch stopWatch = new StopWatch("Blood group aggregation");
+        stopWatch.start();
+        try {
+            SearchResponse<Void> response = elasticsearchClient.search(searchRequest, Void.class);
+            stopWatch.stop();
+
+            Map<String, Long> counts = new HashMap<>();
+            if (response.aggregations() != null && response.aggregations().containsKey("blood_group_counts")) {
+                List<StringTermsBucket> buckets = response.aggregations()
+                        .get("blood_group_counts")
+                        .sterms()
+                        .buckets()
+                        .array();
+                for (StringTermsBucket bucket : buckets) {
+                    counts.put(bucket.key().stringValue(), bucket.docCount());
+                }
+            }
+
+            log.debug("Blood group counts retrieved in {} ms: {}", stopWatch.getTotalTimeMillis(), counts);
+            return counts;
+        } catch (IOException e) {
+            log.error("Error getting blood group counts from Elasticsearch", e);
+            throw new ElasticSearchOperationException("Failed to get blood group counts", e);
+        }
     }
 }

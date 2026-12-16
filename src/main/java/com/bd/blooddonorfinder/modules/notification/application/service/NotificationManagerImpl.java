@@ -110,6 +110,25 @@ public class NotificationManagerImpl implements NotificationManager {
 
     @Override
     @Transactional
+    public void notifyExistingAccount(User owner) {
+        String email;
+        try {
+            email = piiService.decryptEmail(owner);
+        } catch (IllegalStateException e) {
+            log.warn("Cannot tell userId={} about a registration attempt: {}", owner.getId(), e.getMessage());
+            return;
+        }
+        SendMailRequest mailRequest = SendMailRequest.of(
+                List.of(email),
+                orgEmail,
+                "You already have a " + orgName + " account",
+                MailUtils.buildHtmlBodyForExistingAccount(owner.getFirstName(), orgName));
+        mailRequest.setHtmlContent(true);
+        emailOutboxPublisher.enqueue(mailRequest, NotificationType.GENERAL, owner.getId());
+    }
+
+    @Override
+    @Transactional
     public boolean notifyDigestEmail(User recipient, List<String> items) {
         String email;
         try {

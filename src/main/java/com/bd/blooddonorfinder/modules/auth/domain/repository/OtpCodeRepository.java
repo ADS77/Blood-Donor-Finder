@@ -53,9 +53,4 @@ public interface OtpCodeRepository extends JpaRepository<OtpCode, UUID> {
             @Param("otpId") UUID otpId,
             @Param("usedAt") Instant usedAt
     );
-
-    /** Delete all OTP codes for a user (account deletion). */
-    @Modifying
-    @Query("DELETE FROM OtpCode o WHERE o.user.id = :userId")
-    void deleteAllForUser(@Param("userId") UUID userId);
 }

@@ -11,16 +11,20 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.time.Instant;
 
 /**
  * Applies a donor's confirmed position to the database and Elasticsearch.
  * Idempotent: replays of the same event are dropped by ProcessedEventStore,
- * and the DB update itself is a no-op-safe absolute set of coordinates.
+ * and an event older than the saved position changes nothing.
  */
 @Component
 @Slf4j
 public class UserLocationUpdatedEventHandler extends AbstractSyncHandler<UserLocationUpdatedEvent> {
+
+    /** Event stamps are in milliseconds, database stamps are finer. */
+    private static final Duration STAMP_PRECISION = Duration.ofMillis(1);
 
     private final UserRepository userRepository;
     private final ElasticSearchIndexService elasticSearchIndexService;
@@ -61,9 +65,10 @@ public class UserLocationUpdatedEventHandler extends AbstractSyncHandler<UserLoc
                 event.getUserId(),
                 event.getLatitude().doubleValue(),
                 event.getLongitude().doubleValue(),
-                geoUpdatedAt);
+                geoUpdatedAt,
+                geoUpdatedAt.plus(STAMP_PRECISION));
         if (updated == 0) {
-            log.warn("Location update touched no rows for userId={} — user may have been deleted", event.getUserId());
+            log.warn("Location event ignored for userId={}: a newer position is saved, or the account is gone", event.getUserId());
             return;
         }
 

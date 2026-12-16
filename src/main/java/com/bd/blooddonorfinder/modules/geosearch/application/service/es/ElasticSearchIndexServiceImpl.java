@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.geosearch.application.service.es;
 
+import com.bd.blooddonorfinder.shared.utils.ApproximateLocation;
 import com.bd.blooddonorfinder.shared.messaging.model.events.UserRegisteredEvent;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.documents.RegisteredDonorDocument;
@@ -20,6 +21,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -39,25 +41,29 @@ public class ElasticSearchIndexServiceImpl implements ElasticSearchIndexService{
         this.userRepository = userRepository;
     }
 
+    /**
+     * Indexes what the database says now, not what the event said: events can
+     * be repeated or arrive late, after the donor moved, hid or left.
+     */
     @Override
     public void indexRegisteredDonor(UserRegisteredEvent event) {
-        log.info("..........Indexing registered donor to elastic: userId={}, eventId={} ........"
-                ,event.getAggregateId(), event.getEventId() );
+        UUID userId = event.getUserId();
+        Optional<User> donor = userRepository.findById(userId).filter(ElasticSearchIndexServiceImpl::belongsInSearch);
+        if (donor.isEmpty()) {
+            log.info("Skip indexing, not an active donor who can be found: userId={}", userId);
+            return;
+        }
         try {
-            RegisteredDonorDocument donorDocument = RegisteredDonorDocument.from(event);
-            if(donorDocumentRepository.findById(event.getUserId().toString()).isPresent()){
-                log.debug("...........Skip indexing, donor exists with id:{}............",event.getUserId());
-                return ;
+            if (donorDocumentRepository.findById(userId.toString()).isPresent()) {
+                log.debug("Skip indexing, already indexed: userId={}", userId);
+                return;
             }
-            RegisteredDonorDocument savedDocument = donorDocumentRepository.save(donorDocument);
-            log.info("..........Successfully indexed user: userId={}, esId={}.................",
-                    event.getUserId(), savedDocument.getId());
-        }catch (Exception e){
-            log.error("Failed to index user: userId={}, error={}",
-                    event.getUserId(), e.getMessage(), e);
+            donorDocumentRepository.save(RegisteredDonorDocument.from(UserRegisteredEvent.from(donor.get())));
+            log.info("Indexed donor: userId={}, eventId={}", userId, event.getEventId());
+        } catch (Exception e) {
+            log.error("Failed to index donor: userId={}, error={}", userId, e.getMessage(), e);
             throw new RuntimeException("Elasticsearch indexing failed", e);
         }
-
     }
 
     @Override
@@ -66,7 +72,8 @@ public class ElasticSearchIndexServiceImpl implements ElasticSearchIndexService{
         StopWatch stopWatch = new StopWatch();
         String docId = String.valueOf(userId);
         Map<String, Object> partialDoc = new HashMap<>();
-        partialDoc.put("location", Map.of("lat", latitude, "lon", longitude));
+        partialDoc.put("location", Map.of(
+                "lat", ApproximateLocation.round(latitude), "lon", ApproximateLocation.round(longitude)));
         partialDoc.put("updatedAt", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")));
         // Freshness stamp: any confirmed geo write (device update or enrichment)
         // makes the donor's position fresh for nearby searches.
@@ -94,6 +101,10 @@ public class ElasticSearchIndexServiceImpl implements ElasticSearchIndexService{
             // NOTE: this is the exception Spring Data Elasticsearch actually
             // throws for document_missing_exception (404) — not the local
             // DocumentMissingException class, which nothing ever threw.
+            if (userRepository.findById(userId).filter(ElasticSearchIndexServiceImpl::belongsInSearch).isEmpty()) {
+                log.debug("No geo write for userId={}: not an active donor who can be found", userId);
+                return;
+            }
             log.warn("Elastic doc missing for userId={} during geo write — healing from the database", userId);
             try {
                 indexDonorFromDatabase(userId);
@@ -130,5 +141,47 @@ public class ElasticSearchIndexServiceImpl implements ElasticSearchIndexService{
         event.setGeoUpdatedAt(System.currentTimeMillis());
         donorDocumentRepository.save(RegisteredDonorDocument.from(event));
         log.info("Rebuilt registered-donors document from the database for userId={}", userId);
+    }
+
+    @Override
+    public void partialUpdateProfile(User user) {
+        UUID userId = user.getId();
+        if (!user.canBeFound()) {
+            removeDonor(userId);
+            return;
+        }
+        Map<String, Object> partialDoc = new HashMap<>();
+        partialDoc.put("username", user.publicName());
+        partialDoc.put("bloodGroup", user.getBloodGroup() != null ? user.getBloodGroup().name() : null);
+        partialDoc.put("isAvailable", !Boolean.FALSE.equals(user.getIsAvailable()));
+        if (user.getGeoLocation() != null) {
+            partialDoc.put("city", user.getGeoLocation().getCity());
+            partialDoc.put("district", user.getGeoLocation().getDistrict());
+            partialDoc.put("country", user.getGeoLocation().getCountry());
+        }
+        partialDoc.put("updatedAt", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")));
+
+        UpdateQuery updateQuery = UpdateQuery.builder(userId.toString())
+                .withDocument(Document.from(partialDoc))
+                .withRetryOnConflict(RETRY_ON_CONFLICT)
+                .withDocAsUpsert(false)
+                .build();
+        try {
+            elasticsearchOperations.update(updateQuery, IndexCoordinates.of(ElasticIndexes.REGISTERED_DONORS_INDEX));
+        } catch (org.springframework.data.elasticsearch.ResourceNotFoundException e) {
+            // The rebuilt document is read from the database, so it has the new values
+            log.warn("Elastic doc missing for userId={} during profile update — healing from the database", userId);
+            indexDonorFromDatabase(userId);
+        }
+    }
+
+    /** Unconfirmed, deleted and hidden accounts stay out of the index. */
+    private static boolean belongsInSearch(User user) {
+        return user.isActive() && user.canBeFound();
+    }
+
+    @Override
+    public void removeDonor(UUID userId) {
+        donorDocumentRepository.deleteById(userId.toString());
     }
 }

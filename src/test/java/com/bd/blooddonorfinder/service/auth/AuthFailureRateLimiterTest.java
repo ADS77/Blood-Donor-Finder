@@ -2,6 +2,7 @@ package com.bd.blooddonorfinder.service.auth;
 
 import com.bd.blooddonorfinder.modules.auth.application.service.auth.AuthFailureRateLimiter;
 import com.bd.blooddonorfinder.shared.exception.RateLimitExceededException;
+import com.bd.blooddonorfinder.shared.ratelimit.RateLimiter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,9 +21,9 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -38,12 +39,14 @@ class AuthFailureRateLimiterTest {
     private StringRedisTemplate redisTemplate;
     @Mock
     private ValueOperations<String, String> valueOperations;
+    @Mock
+    private RateLimiter counter;
 
     private AuthFailureRateLimiter rateLimiter;
 
     @BeforeEach
     void setUp() {
-        rateLimiter = new AuthFailureRateLimiter(redisTemplate, 10, 5);
+        rateLimiter = new AuthFailureRateLimiter(redisTemplate, counter, 10, 5);
     }
 
     @Test
@@ -76,37 +79,21 @@ class AuthFailureRateLimiterTest {
     }
 
     @Test
-    void recordFailure_shouldSetExpiryOnFirstFailure() {
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.increment(anyString())).thenReturn(1L);
-
+    void recordFailure_shouldCountWithinTheConfiguredWindow() {
         rateLimiter.recordFailure(SCOPE, IP, SUBJECT);
 
-        verify(redisTemplate).expire(anyString(), eq(Duration.ofMinutes(5)));
-    }
-
-    @Test
-    void recordFailure_shouldNotResetExpiryOnLaterFailures() {
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.increment(anyString())).thenReturn(2L);
-
-        rateLimiter.recordFailure(SCOPE, IP, SUBJECT);
-
-        verify(redisTemplate, never()).expire(anyString(), eq(Duration.ofMinutes(5)));
+        verify(counter).hit(anyString(), eq(Duration.ofMinutes(5)));
     }
 
     @Test
     void keys_shouldBeScopedByScopeIpAndSubject() {
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.increment(anyString())).thenReturn(1L);
-
         rateLimiter.recordFailure("login", "10.0.0.1", "user:a");
         rateLimiter.recordFailure("login", "10.0.0.1", "user:b");
         rateLimiter.recordFailure("login", "10.0.0.2", "user:a");
         rateLimiter.recordFailure("verify-otp:LOGIN", "10.0.0.1", "user:a");
 
         ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
-        verify(valueOperations, times(4)).increment(keyCaptor.capture());
+        verify(counter, times(4)).hit(keyCaptor.capture(), any());
         Set<String> distinctKeys = new HashSet<>(keyCaptor.getAllValues());
         assertEquals(4, distinctKeys.size());
         assertNotEquals("user:a", distinctKeys.iterator().next());

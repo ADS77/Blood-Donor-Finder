@@ -111,10 +111,4 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
            WHERE n.id IN :ids
            """)
     int markDigested(@Param("ids") List<UUID> ids, @Param("digestedAt") LocalDateTime digestedAt);
-
-    /** Delete all notifications for a user (account deletion). */
-    @Transactional
-    @Modifying
-    @Query("DELETE FROM Notification n WHERE n.recipient.id = :userId")
-    int deleteAllForUser(@Param("userId") UUID userId);
 }

@@ -4,10 +4,12 @@ import com.bd.blooddonorfinder.modules.request.domain.model.BloodRequest;
 import com.bd.blooddonorfinder.shared.domain.BloodGroup;
 import com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus;
 import com.bd.blooddonorfinder.modules.request.domain.model.RequestUrgency;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -47,6 +49,23 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
     Optional<BloodRequest> findWithParticipantsById(UUID id);
 
     /**
+     * Loads the request and locks its row until the transaction ends. For
+     * transitions that also change acceptances, where one conditional UPDATE
+     * cannot guard the whole step. No entity graph: Postgres cannot lock the
+     * nullable side of an outer join.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT b FROM BloodRequest b WHERE b.id = :requestId")
+    Optional<BloodRequest> findForUpdateById(@Param("requestId") UUID requestId);
+
+    /**
+     * Holds the request's state until the transaction ends without loading it:
+     * waits for a running transition and blocks the next one.
+     */
+    @Query(value = "SELECT r.id FROM blood_request r WHERE r.id = :requestId FOR SHARE", nativeQuery = true)
+    Optional<UUID> lockForShare(@Param("requestId") UUID requestId);
+
+    /**
      * Read model for the request list. Every filter is optional; the service
      * decides which statuses a caller may see and passes a non-empty set.
      * Participants are fetched eagerly because the response maps both of them.
@@ -58,7 +77,12 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
              AND (:bloodGroup IS NULL OR b.bloodGroup = :bloodGroup)
              AND (:urgency IS NULL OR b.urgency = :urgency)
              AND (:requesterId IS NULL OR b.requester.id = :requesterId)
-             AND (:acceptedDonorId IS NULL OR b.acceptedDonor.id = :acceptedDonorId)
+             AND (:acceptedDonorId IS NULL
+                  OR b.acceptedDonor.id = :acceptedDonorId
+                  OR EXISTS (SELECT 1 FROM DonorAcceptance da
+                             WHERE da.request = b
+                               AND da.donor.id = :acceptedDonorId
+                               AND da.status <> com.bd.blooddonorfinder.modules.request.domain.model.AcceptanceStatus.WITHDRAWN))
            """)
     Page<BloodRequest> search(@Param("statuses") Collection<RequestStatus> statuses,
                               @Param("bloodGroup") BloodGroup bloodGroup,
@@ -67,77 +91,27 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
                               @Param("acceptedDonorId") UUID acceptedDonorId,
                               Pageable pageable);
 
+    /** Donor feed: requests with a unit that has no donor, see {@link BloodRequest#isAcceptingDonors()}, and no block between the two people. */
+    @EntityGraph(attributePaths = {"requester", "acceptedDonor"})
+    @Query("""
+           SELECT b FROM BloodRequest b
+           WHERE (b.status = "PENDING"
+                  OR (b.status IN ("PENDING_APPROVAL", "DISPUTED")
+                      AND b.activeAcceptedCount < COALESCE(b.requiredQuantity, 1)))
+             AND (:bloodGroup IS NULL OR b.bloodGroup = :bloodGroup)
+             AND (:urgency IS NULL OR b.urgency = :urgency)
+             AND NOT EXISTS (
+                 SELECT 1 FROM UserBlock ub
+                 WHERE (ub.blockerUser.id = :callerId AND ub.blockedUser = b.requester)
+                    OR (ub.blockedUser.id = :callerId AND ub.blockerUser = b.requester))
+           """)
+    Page<BloodRequest> searchAcceptingDonors(@Param("callerId") UUID callerId,
+                                             @Param("bloodGroup") BloodGroup bloodGroup,
+                                             @Param("urgency") RequestUrgency urgency,
+                                             Pageable pageable);
+
     /** In-flight requests (PENDING/ACCEPTED/PENDING_APPROVAL/DISPUTED) for one requester. */
     long countByRequester_IdAndStatusIn(UUID requesterId, Collection<RequestStatus> statuses);
-
-    /**
-     * Donor marks the donation complete: ACCEPTED → PENDING_APPROVAL, only when
-     * this donor is the accepted one. Returns 1 on success, 0 otherwise.
-     */
-    @Transactional
-    @Modifying
-    @Query("""
-           UPDATE BloodRequest b
-           SET b.status = "PENDING_APPROVAL",
-               b.donatedAt = :donatedAt,
-               b.completionNotes = :notes,
-               b.completionRequestedAt = :now
-           WHERE b.id = :requestId
-             AND b.status = "ACCEPTED"
-             AND b.acceptedDonor.id = :donorId
-           """)
-    int markCompleteAtomically(@Param("requestId") UUID requestId,
-                               @Param("donorId") UUID donorId,
-                               @Param("donatedAt") Instant donatedAt,
-                               @Param("notes") String notes,
-                               @Param("now") Instant now);
-
-    /**
-     * Requester approves: PENDING_APPROVAL → FULFILLED. The conditional update
-     * is the race guard — only one approval can ever transition the state, so
-     * donation_record (unique per request) can never be double-written.
-     */
-    @Transactional
-    @Modifying
-    @Query("""
-           UPDATE BloodRequest b
-           SET b.status = "FULFILLED",
-               b.completedAt = :now
-           WHERE b.id = :requestId
-             AND b.status = "PENDING_APPROVAL"
-           """)
-    int transitionToFulfilled(@Param("requestId") UUID requestId, @Param("now") Instant now);
-
-    /**
-     * Requester cancels their own request: PENDING → CANCELLED. Cancel is only
-     * legal before a donor accepts; afterwards the flow belongs to the
-     * donation lifecycle. Returns 1 on success, 0 when raced or wrong-state.
-     */
-    @Transactional
-    @Modifying
-    @Query("""
-           UPDATE BloodRequest b
-           SET b.status = "CANCELLED"
-           WHERE b.id = :requestId
-             AND b.status = "PENDING"
-             AND b.requester.id = :requesterId
-           """)
-    int cancelAtomically(@Param("requestId") UUID requestId, @Param("requesterId") UUID requesterId);
-
-    /** Requester disputes: PENDING_APPROVAL → DISPUTED. Returns 0 when raced. */
-    @Transactional
-    @Modifying
-    @Query("""
-           UPDATE BloodRequest b
-           SET b.status = "DISPUTED",
-               b.disputedAt = :now,
-               b.disputeReason = :reason
-           WHERE b.id = :requestId
-             AND b.status = "PENDING_APPROVAL"
-           """)
-    int transitionToDisputed(@Param("requestId") UUID requestId,
-                             @Param("reason") String reason,
-                             @Param("now") Instant now);
 
     /** Auto-approval sweep: PENDING_APPROVAL requests whose completion claim is stale. */
     @Query("""
@@ -147,29 +121,34 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
            """)
     List<UUID> findStaleCompletionIds(@Param("cutoff") Instant cutoff, Pageable pageable);
 
-    /**
-     * Bulk-expiry: every PENDING request past its TTL becomes EXPIRED in one
-     * statement (cannot touch accepted/completed requests).
-     */
-    @Transactional
-    @Modifying
+    /** Expiry sweep: PENDING requests past their TTL, oldest first. */
     @Query("""
-           UPDATE BloodRequest b
-              SET b.status = "EXPIRED"
-            WHERE b.status = "PENDING"
-              AND b.expiresAt < :now
+           SELECT b.id FROM BloodRequest b
+           WHERE b.status = "PENDING"
+             AND b.expiresAt < :now
+           ORDER BY b.expiresAt
            """)
-    int expireStaleRequests(@Param("now") LocalDateTime now);
+    List<UUID> findExpiredRequestIds(@Param("now") LocalDateTime now, Pageable pageable);
 
-    /** Unanswered URGENT/CRITICAL requests whose next escalation window has arrived. */
+    /**
+     * Requests of one urgency that still need donors and are due for an alert:
+     * new ones at once, the others after their interval. Requests without
+     * coordinates are left out, they would fill the batch on every sweep.
+     */
     @Query("""
            SELECT b FROM BloodRequest b
-           WHERE b.status = "PENDING"
-             AND b.urgency IN ("URGENT", "CRITICAL")
+           WHERE (b.status = "PENDING"
+                  OR (b.status IN ("PENDING_APPROVAL", "DISPUTED")
+                      AND b.activeAcceptedCount < COALESCE(b.requiredQuantity, 1)))
+             AND b.urgency = :urgency
              AND b.escalationLevel < :maxLevel
-             AND COALESCE(b.lastEscalatedAt, b.requestTime) < :cutoff
+             AND (b.lastEscalatedAt IS NULL OR b.lastEscalatedAt < :cutoff)
+             AND b.geoLocation.latitude IS NOT NULL
+             AND b.geoLocation.longitude IS NOT NULL
+           ORDER BY COALESCE(b.lastEscalatedAt, b.requestTime)
            """)
-    List<BloodRequest> findEscalationCandidates(@Param("cutoff") LocalDateTime cutoff,
+    List<BloodRequest> findEscalationCandidates(@Param("urgency") RequestUrgency urgency,
+                                                @Param("cutoff") LocalDateTime cutoff,
                                                 @Param("maxLevel") int maxLevel, Pageable pageable);
 
     /** Advances the escalation marker (idempotent per sweep via ShedLock). */
@@ -186,43 +165,8 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
                         @Param("alertedIds") List<String> alertedIds,
                         @Param("now") LocalDateTime now);
 
-    /** Admin adjudicates a dispute in the donor's favour: DISPUTED → FULFILLED. */
-    @Transactional
-    @Modifying
-    @Query("""
-           UPDATE BloodRequest b
-              SET b.status = "FULFILLED",
-                  b.completedAt = :now,
-                  b.adminNote = :note
-            WHERE b.id = :requestId
-              AND b.status = "DISPUTED"
-           """)
-    int adminResolveDisputedToApproved(@Param("requestId") UUID requestId,
-                                       @Param("note") String note,
-                                       @Param("now") Instant now);
-
-    /** Admin adjudicates a dispute against the claim: DISPUTED → CANCELLED. */
-    @Transactional
-    @Modifying
-    @Query("""
-           UPDATE BloodRequest b
-              SET b.status = "CANCELLED",
-                  b.adminNote = :note
-            WHERE b.id = :requestId
-              AND b.status = "DISPUTED"
-           """)
-    int adminResolveDisputedToCancelled(@Param("requestId") UUID requestId,
-                                        @Param("note") String note,
-                                        @Param("now") Instant now);
-
-    /** Cancel all pending requests for a user (account deletion). */
-    @Transactional
-    @Modifying
-    @Query("""
-           UPDATE BloodRequest b
-              SET b.status = "CANCELLED"
-            WHERE b.requester.id = :userId
-              AND b.status = "PENDING"
-           """)
-    int cancelAllPendingForUser(@Param("userId") UUID userId);
+    /** One person's own requests in the given states (account deletion). */
+    @Query("SELECT b.id FROM BloodRequest b WHERE b.requester.id = :userId AND b.status IN :statuses")
+    List<UUID> findIdsByRequesterAndStatusIn(@Param("userId") UUID userId,
+                                             @Param("statuses") Collection<RequestStatus> statuses);
 }

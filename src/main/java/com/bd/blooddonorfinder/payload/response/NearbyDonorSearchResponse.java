@@ -33,7 +33,4 @@ public class NearbyDonorSearchResponse implements Serializable {
 
     /** How many times the radius was expanded (0 = found within initial radius) */
     private int expansions;
-
-    /** Cursor for the next page, null when no more pages */
-    private Object[] searchAfter;
 }

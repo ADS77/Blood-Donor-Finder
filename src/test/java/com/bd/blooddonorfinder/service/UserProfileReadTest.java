@@ -1,10 +1,9 @@
 package com.bd.blooddonorfinder.service;
 
-import com.bd.blooddonorfinder.modules.auth.application.service.otp.OtpIssuanceService;
+import com.bd.blooddonorfinder.modules.user.application.service.BlockService;
 import com.bd.blooddonorfinder.modules.auth.domain.model.PiiToken;
 import com.bd.blooddonorfinder.modules.auth.domain.model.PiiType;
 import com.bd.blooddonorfinder.modules.auth.domain.repository.auth.RoleRepository;
-import com.bd.blooddonorfinder.modules.geosearch.application.service.GeoLocationService;
 import com.bd.blooddonorfinder.modules.user.application.dto.UserProfileDto;
 import com.bd.blooddonorfinder.modules.user.application.service.UserServiceImpl;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
@@ -12,7 +11,6 @@ import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
 import com.bd.blooddonorfinder.payload.response.DonorDetailDto;
 import com.bd.blooddonorfinder.shared.domain.GeoLocation;
 import com.bd.blooddonorfinder.shared.exception.UserNotFoundException;
-import com.bd.blooddonorfinder.shared.infrastructure.audit.audit.AuditService;
 import com.bd.blooddonorfinder.shared.messaging.producer.GenericKafkaEventProducer;
 import com.bd.blooddonorfinder.shared.security.AppPermissions;
 import com.bd.blooddonorfinder.shared.security.Role;
@@ -52,22 +50,21 @@ class UserProfileReadTest {
     @Mock
     private PasswordEncoder passwordEncoder;
     @Mock
-    private GeoLocationService geoLocationService;
-    @Mock
     private PiiTokenizer piiTokenizer;
     @Mock
     private RoleRepository roleRepository;
+
+    private static final UUID CALLER_ID = UUID.randomUUID();
+
     @Mock
-    private OtpIssuanceService otpIssuanceService;
-    @Mock
-    private AuditService auditService;
+    private BlockService blockService;
 
     private UserServiceImpl service;
 
     @BeforeEach
     void setUp() {
         service = new UserServiceImpl(userRepository, eventProducer, passwordEncoder,
-                geoLocationService, piiTokenizer, roleRepository, otpIssuanceService, auditService);
+                piiTokenizer, roleRepository, blockService);
     }
 
     @Test
@@ -114,7 +111,7 @@ class UserProfileReadTest {
         donor.setPhoneToken(token(PiiType.PHONE, UUID.randomUUID()));
         when(userRepository.findUserWithRolesAndPermissionsById(donor.getId())).thenReturn(Optional.of(donor));
 
-        DonorDetailDto detail = service.getDonorDetail(donor.getId());
+        DonorDetailDto detail = service.getDonorDetail(donor.getId(), CALLER_ID);
 
         assertEquals(donor.getId(), detail.id());
         assertEquals("Donor User", detail.name());
@@ -130,11 +127,20 @@ class UserProfileReadTest {
     }
 
     @Test
+    void getDonorDetail_blockedEitherWayReadsAsNotFound() {
+        User donor = activeDonor();
+        when(userRepository.findUserWithRolesAndPermissionsById(donor.getId())).thenReturn(Optional.of(donor));
+        when(blockService.isBlockedBetween(CALLER_ID, donor.getId())).thenReturn(true);
+
+        assertThrows(UserNotFoundException.class, () -> service.getDonorDetail(donor.getId(), CALLER_ID));
+    }
+
+    @Test
     void getDonorDetail_unknownUserReadsAsNotFound() {
         UUID id = UUID.randomUUID();
         when(userRepository.findUserWithRolesAndPermissionsById(id)).thenReturn(Optional.empty());
 
-        assertThrows(UserNotFoundException.class, () -> service.getDonorDetail(id));
+        assertThrows(UserNotFoundException.class, () -> service.getDonorDetail(id, CALLER_ID));
     }
 
     @Test
@@ -143,7 +149,7 @@ class UserProfileReadTest {
         user.setActive(false);
         when(userRepository.findUserWithRolesAndPermissionsById(user.getId())).thenReturn(Optional.of(user));
 
-        assertThrows(UserNotFoundException.class, () -> service.getDonorDetail(user.getId()));
+        assertThrows(UserNotFoundException.class, () -> service.getDonorDetail(user.getId(), CALLER_ID));
     }
 
     @Test
@@ -154,7 +160,7 @@ class UserProfileReadTest {
         admin.setRoles(roles);
         when(userRepository.findUserWithRolesAndPermissionsById(admin.getId())).thenReturn(Optional.of(admin));
 
-        assertThrows(UserNotFoundException.class, () -> service.getDonorDetail(admin.getId()));
+        assertThrows(UserNotFoundException.class, () -> service.getDonorDetail(admin.getId(), CALLER_ID));
     }
 
     private static User activeDonor() {

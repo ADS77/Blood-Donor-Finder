@@ -16,7 +16,8 @@ import java.util.concurrent.ThreadPoolExecutor;
 @Configuration
 @EnableConfigurationProperties({
         AsyncConfig.AuditExecutorProperties.class,
-        AsyncConfig.GeoFetchExecutorProperties.class
+        AsyncConfig.GeoFetchExecutorProperties.class,
+        AsyncConfig.DashboardExecutorProperties.class
 })
 public class AsyncConfig implements AsyncConfigurer {
 
@@ -36,6 +37,21 @@ public class AsyncConfig implements AsyncConfigurer {
             int maxPoolSize,
             int queueCapacity,
             int keepAliveSeconds) {
+    }
+
+    @ConfigurationProperties("sondhan.async.dashboard")
+    public record DashboardExecutorProperties(
+            int corePoolSize,
+            int maxPoolSize,
+            int queueCapacity,
+            int keepAliveSeconds) {
+        public DashboardExecutorProperties {
+            // Defaults if not configured
+            if (corePoolSize <= 0) corePoolSize = 4;
+            if (maxPoolSize <= 0) maxPoolSize = 8;
+            if (queueCapacity <= 0) queueCapacity = 100;
+            if (keepAliveSeconds <= 0) keepAliveSeconds = 60;
+        }
     }
 
     private ThreadPoolTaskExecutor buildExecutor(
@@ -78,6 +94,16 @@ public class AsyncConfig implements AsyncConfigurer {
     public Executor geoFetchExecutor(GeoFetchExecutorProperties props) {
         return buildExecutor(
                 "GeoFetchExecutor-",
+                props.corePoolSize(),
+                props.maxPoolSize(),
+                props.queueCapacity(),
+                props.keepAliveSeconds());
+    }
+
+    @Bean(name = "dashboardExecutor")
+    public Executor dashboardExecutor(DashboardExecutorProperties props) {
+        return buildExecutor(
+                "DashboardExecutor-",
                 props.corePoolSize(),
                 props.maxPoolSize(),
                 props.queueCapacity(),

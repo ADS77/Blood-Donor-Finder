@@ -1,13 +1,13 @@
 package com.bd.blooddonorfinder.modules.chat.application.service;
 
+import com.bd.blooddonorfinder.shared.exception.ResourceNotFoundException;
+import com.bd.blooddonorfinder.shared.exception.InvalidOperationException;
 import com.bd.blooddonorfinder.modules.chat.application.dto.ChatReportRequest;
 import com.bd.blooddonorfinder.modules.chat.domain.model.chat.Chat;
 import com.bd.blooddonorfinder.modules.chat.domain.model.ChatReport;
-import com.bd.blooddonorfinder.modules.chat.domain.model.ReportReason;
 import com.bd.blooddonorfinder.modules.chat.domain.repository.ChatReportRepository;
 import com.bd.blooddonorfinder.modules.chat.domain.repository.ChatRepository;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
-import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
 import com.bd.blooddonorfinder.shared.messaging.producer.GenericKafkaEventProducer;
 import com.bd.blooddonorfinder.shared.messaging.model.events.ChatReportedEvent;
 import lombok.RequiredArgsConstructor;
@@ -24,29 +24,27 @@ public class ChatReportService {
 
     private final ChatReportRepository reportRepository;
     private final ChatRepository chatRepository;
-    private final UserRepository userRepository;
     private final GenericKafkaEventProducer eventProducer;
 
     @Transactional
-    public void reportChat(UUID chatId, UUID reporterId, UUID reportedUserId, ChatReportRequest request) {
+    public void reportChat(UUID chatId, UUID reporterId, ChatReportRequest request) {
+        // Only the two people in a chat can report it, and only each other
+        Chat chat = chatRepository.findWithParticipantsById(chatId)
+                .filter(found -> found.hasParticipant(reporterId))
+                .orElseThrow(() -> new ResourceNotFoundException("Chat", chatId));
         if (reportRepository.existsByChatIdAndReporterId(chatId, reporterId)) {
-            throw new RuntimeException("You have already reported this conversation");
+            throw new InvalidOperationException("You have already reported this conversation");
         }
 
-        Chat chat = chatRepository.findById(chatId)
-                .orElseThrow(() -> new RuntimeException("Chat not found"));
-
-        User reporter = userRepository.findById(reporterId)
-                .orElseThrow(() -> new RuntimeException("Reporter not found"));
-
-        User reportedUser = userRepository.findById(reportedUserId)
-                .orElseThrow(() -> new RuntimeException("Reported user not found"));
+        boolean isRequester = chat.getRequester().getId().equals(reporterId);
+        User reporter = isRequester ? chat.getRequester() : chat.getDonor();
+        User reportedUser = isRequester ? chat.getDonor() : chat.getRequester();
 
         ChatReport report = new ChatReport();
         report.setChat(chat);
         report.setReporter(reporter);
         report.setReportedUser(reportedUser);
-        report.setReason(ReportReason.valueOf(request.getReason()));
+        report.setReason(request.getReason());
         report.setDescription(request.getDescription());
 
         reportRepository.save(report);
@@ -59,9 +57,9 @@ public class ChatReportService {
                     chatId,
                     reporterId,
                     reporter.getFirstName() + " " + reporter.getLastName(),
-                    reportedUserId,
+                    reportedUser.getId(),
                     reportedUser.getFirstName() + " " + reportedUser.getLastName(),
-                    request.getReason(),
+                    request.getReason().name(),
                     request.getDescription()
             );
             eventProducer.publishEvent(event);

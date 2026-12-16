@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.chat.domain.repository;
 
+import com.bd.blooddonorfinder.modules.chat.domain.model.ChatStatus;
 import com.bd.blooddonorfinder.modules.chat.domain.model.chat.Chat;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -18,14 +19,12 @@ import java.util.UUID;
 @Repository
 public interface ChatRepository extends JpaRepository<Chat, UUID> {
 
-    boolean existsByRequestId(UUID requestId);
-
     /**
-     * Idempotent conversation creation. The unique constraint on request_id is
-     * the arbiter, so concurrent opens by the requester and donor converge on
+     * Idempotent conversation creation. The unique constraint on (request,
+     * donor) is the arbiter, so concurrent opens by the requester and donor converge on
      * a single row instead of racing a find-then-insert. The insert is also
-     * conditional on the request still being chat-eligible, so a concurrent
-     * completion/expiry cannot open a conversation for a closed request.
+     * conditional on the request still being open and on this donor not having
+     * withdrawn, so a concurrent change cannot open a conversation.
      */
     @Transactional
     @Modifying
@@ -35,9 +34,14 @@ public interface ChatRepository extends JpaRepository<Chat, UUID> {
            WHERE EXISTS (
                SELECT 1 FROM blood_request r
                WHERE r.id = :requestId
-                 AND r.status IN ('ACCEPTED', 'PENDING_APPROVAL', 'DISPUTED')
+                 AND r.status IN ('PENDING', 'ACCEPTED', 'PENDING_APPROVAL', 'DISPUTED')
+                 AND (r.accepted_donor_id = :donorId
+                      OR EXISTS (SELECT 1 FROM donor_acceptance da
+                                 WHERE da.request_id = r.id
+                                   AND da.donor_id = :donorId
+                                   AND da.status <> 'WITHDRAWN'))
            )
-           ON CONFLICT (request_id) DO NOTHING
+           ON CONFLICT (request_id, donor_id) DO NOTHING
            """, nativeQuery = true)
     int insertIfAbsent(@Param("id") UUID id,
                        @Param("requestId") UUID requestId,
@@ -46,7 +50,9 @@ public interface ChatRepository extends JpaRepository<Chat, UUID> {
                        @Param("createdAt") LocalDateTime createdAt);
 
     @EntityGraph(attributePaths = {"request", "requester", "donor"})
-    Optional<Chat> findByRequestId(UUID requestId);
+    Optional<Chat> findByRequestIdAndDonorId(UUID requestId, UUID donorId);
+
+    List<Chat> findAllByRequestIdAndStatus(UUID requestId, ChatStatus status);
 
     @EntityGraph(attributePaths = {"request", "requester", "donor"})
     Optional<Chat> findWithParticipantsById(UUID id);

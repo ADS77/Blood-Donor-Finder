@@ -1,8 +1,5 @@
 package com.bd.blooddonorfinder.modules.user.adapter.in.web;
 
-import com.bd.blooddonorfinder.shared.domain.GeoLocation;
-import com.bd.blooddonorfinder.modules.user.domain.model.User;
-import com.bd.blooddonorfinder.shared.domain.GeoStatus;
 import com.bd.blooddonorfinder.modules.donation.application.dto.SelfReportedDonationDto;
 import com.bd.blooddonorfinder.modules.donation.application.service.SelfReportedDonationService;
 import com.bd.blooddonorfinder.modules.user.application.dto.*;
@@ -10,6 +7,7 @@ import com.bd.blooddonorfinder.modules.user.application.service.AccountDeletionS
 import com.bd.blooddonorfinder.modules.user.application.service.BlockService;
 import com.bd.blooddonorfinder.modules.user.application.service.DataExportService;
 import com.bd.blooddonorfinder.modules.user.application.service.PrivacyService;
+import com.bd.blooddonorfinder.modules.user.application.service.ProfileUpdateService;
 import com.bd.blooddonorfinder.payload.request.LocationUpdateRequest;
 import com.bd.blooddonorfinder.payload.response.LocationUpdateResponse;
 import com.bd.blooddonorfinder.payload.response.RestApiResponse;
@@ -31,9 +29,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import java.time.Instant;
-import java.util.Objects;
-
 @RestController
 @RequestMapping("/api/user")
 @Slf4j
@@ -46,6 +41,7 @@ public class UserController {
     private final SelfReportedDonationService selfReportedDonationService;
     private final PrivacyService privacyService;
     private final AccountDeletionService accountDeletionService;
+    private final ProfileUpdateService profileUpdateService;
 
     public UserController(UserService userService,
                           LocationIngestService locationIngestService,
@@ -53,7 +49,8 @@ public class UserController {
                           DataExportService dataExportService,
                           SelfReportedDonationService selfReportedDonationService,
                           PrivacyService privacyService,
-                          AccountDeletionService accountDeletionService) {
+                          AccountDeletionService accountDeletionService,
+                          ProfileUpdateService profileUpdateService) {
         this.userService = userService;
         this.locationIngestService = locationIngestService;
         this.blockService = blockService;
@@ -61,6 +58,7 @@ public class UserController {
         this.selfReportedDonationService = selfReportedDonationService;
         this.privacyService = privacyService;
         this.accountDeletionService = accountDeletionService;
+        this.profileUpdateService = profileUpdateService;
     }
 
     /**
@@ -88,53 +86,7 @@ public class UserController {
             @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody UpdateProfileRequest request) {
 
-        User existingUser = userService.findById(principal.getId());
-
-        if (request.getFirstName() != null) {
-            existingUser.setFirstName(request.getFirstName());
-        }
-        if (request.getLastName() != null) {
-            existingUser.setLastName(request.getLastName());
-        }
-        if (request.getBloodGroup() != null) {
-            existingUser.setBloodGroup(request.getBloodGroup());
-        }
-        if (request.getIsAvailable() != null) {
-            existingUser.setIsAvailable(request.getIsAvailable());
-        }
-        if (request.getLastDonationDate() != null) {
-            existingUser.setLastDonationDate(request.getLastDonationDate());
-        }
-
-        boolean coordinatesChanged = false;
-        if (request.getGeoLocation() != null) {
-            GeoLocation previousGeo = existingUser.getGeoLocation();
-            Instant previousStamp = previousGeo != null ? previousGeo.getGeoUpdatedAt() : null;
-            Instant previousReconfirm = previousGeo != null ? previousGeo.getGeoReconfirmRequestedAt() : null;
-            GeoStatus previousStatus = previousGeo != null ? previousGeo.getGeoStatus() : null;
-            coordinatesChanged = hasNewCoordinates(previousGeo, request.getGeoLocation());
-            existingUser.setGeoLocation(request.getGeoLocation());
-            if (coordinatesChanged) {
-                // Location-freshness pipeline: a real coordinate change through the
-                // profile endpoint renews the freshness stamp and re-enters ES sync.
-                existingUser.getGeoLocation().setGeoUpdatedAt(Instant.now());
-                existingUser.getGeoLocation().setGeoReconfirmRequestedAt(null);
-                existingUser.getGeoLocation().setGeoStatus(GeoStatus.PENDING);
-            } else {
-                // Preserve server-owned state — a client-supplied geoUpdatedAt
-                // would let donors spoof freshness forever, and a client-supplied
-                // geoStatus would let them pre-confirm an unverified location.
-                existingUser.getGeoLocation().setGeoUpdatedAt(previousStamp);
-                existingUser.getGeoLocation().setGeoReconfirmRequestedAt(previousReconfirm);
-                existingUser.getGeoLocation().setGeoStatus(previousStatus);
-            }
-        }
-
-        userService.saveUser(existingUser);
-        if (coordinatesChanged) {
-            locationIngestService.propagateLocationChange(existingUser);
-        }
-        log.debug("Updated profile for userId={}", existingUser.getId());
+        profileUpdateService.update(principal.getId(), request);
         return ResponseEntity.ok().body("user updated");
     }
 
@@ -163,17 +115,6 @@ public class UserController {
         return ResponseEntity.ok().body(result.message());
     }
 
-    /** True when the incoming profile carries different (and usable) coordinates. */
-    private static boolean hasNewCoordinates(GeoLocation current, GeoLocation incoming) {
-        if (incoming == null || incoming.getLatitude() == null || incoming.getLongitude() == null) {
-            return false;
-        }
-        return current == null
-                || current.getLatitude() == null || current.getLongitude() == null
-                || !Objects.equals(current.getLatitude(), incoming.getLatitude())
-                || !Objects.equals(current.getLongitude(), incoming.getLongitude());
-    }
-
     // ==================== Phase 2: Privacy & Data Management Endpoints ====================
 
     @PreAuthorize("@authz.isAuthenticated(authentication)")
@@ -190,7 +131,7 @@ public class UserController {
     @Operation(summary = "Block a user", description = "Block a user to prevent them from seeing your profile")
     public ResponseEntity<Map<String, String>> blockUser(
             @PathVariable UUID userId,
-            @RequestBody(required = false) BlockUserRequest request,
+            @Valid @RequestBody(required = false) BlockUserRequest request,
             @AuthenticationPrincipal UserPrincipal principal) {
         String reason = request != null ? request.getReason() : null;
         blockService.blockUser(principal.getId(), userId, reason);
@@ -227,17 +168,12 @@ public class UserController {
     }
 
     @PreAuthorize("@authz.isAuthenticated(authentication)")
-    @PostMapping("/me/data-export")
-    @Operation(summary = "Request data export", description = "Request a GDPR-compliant data export")
-    public ResponseEntity<RestApiResponse<DataExportRequestDto>> requestDataExport(
-            @AuthenticationPrincipal UserPrincipal principal,
-            HttpServletRequest request) {
-        String ipAddress = request.getRemoteAddr();
-        DataExportRequestDto exportRequest = dataExportService.requestDataExport(
-                principal.getId(),
-                ipAddress
-        );
-        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, exportRequest));
+    @GetMapping("/me/data-export")
+    @Operation(summary = "Export my data", description = "Everything the profile, requests, donations and block list hold about the caller")
+    public ResponseEntity<RestApiResponse<DataExportDto>> exportMyData(
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK,
+                dataExportService.export(principal.getId())));
     }
 
     @PreAuthorize("@authz.isAuthenticated(authentication)")

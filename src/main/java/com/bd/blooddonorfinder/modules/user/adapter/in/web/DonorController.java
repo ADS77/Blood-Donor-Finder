@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.modules.user.adapter.in.web;
 
+import com.bd.blooddonorfinder.shared.security.UserPrincipal;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import com.bd.blooddonorfinder.payload.response.DonorDetailDto;
 import com.bd.blooddonorfinder.payload.response.RestApiResponse;
 import com.bd.blooddonorfinder.modules.user.application.service.UserService;
@@ -31,8 +33,10 @@ public class DonorController {
 
     @PreAuthorize("@authz.isAuthenticated(authentication)")
     @GetMapping("/{donorId}")
-    public ResponseEntity<RestApiResponse<DonorDetailDto>> getDonor(@PathVariable UUID donorId) {
+    public ResponseEntity<RestApiResponse<DonorDetailDto>> getDonor(
+            @PathVariable UUID donorId,
+            @AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK,
-                userService.getDonorDetail(donorId)));
+                userService.getDonorDetail(donorId, principal.getId())));
     }
 }

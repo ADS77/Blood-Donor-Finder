@@ -1,0 +1,195 @@
+package com.bd.blooddonorfinder.persistence;
+
+import com.bd.blooddonorfinder.modules.auth.domain.model.PasswordResetToken;
+import com.bd.blooddonorfinder.modules.auth.domain.model.PiiToken;
+import com.bd.blooddonorfinder.modules.auth.domain.model.PiiType;
+import com.bd.blooddonorfinder.modules.auth.domain.repository.auth.PasswordResetTokenRepository;
+import com.bd.blooddonorfinder.modules.request.domain.model.BloodRequest;
+import com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus;
+import com.bd.blooddonorfinder.modules.request.domain.model.RequestUrgency;
+import com.bd.blooddonorfinder.modules.request.domain.repository.BloodRequestRepository;
+import com.bd.blooddonorfinder.modules.user.application.dto.PrivacySettingsDto;
+import com.bd.blooddonorfinder.modules.user.application.service.UserAnonymizer;
+import com.bd.blooddonorfinder.modules.user.application.service.UserDataEraser;
+import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
+import com.bd.blooddonorfinder.modules.auth.domain.repository.auth.PiiTokenRepository;
+import com.bd.blooddonorfinder.shared.utils.PiiTokenizer;
+import com.bd.blooddonorfinder.modules.user.domain.model.User;
+import com.bd.blooddonorfinder.modules.user.domain.model.UserBlock;
+import com.bd.blooddonorfinder.modules.user.domain.repository.UserBlockRepository;
+import com.bd.blooddonorfinder.shared.domain.BloodGroup;
+import com.bd.blooddonorfinder.shared.domain.GeoLocation;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Password resets and account deletion against the real schema; its column
+ * rules made both fail while every mocked test passed. Runs like
+ * {@link InvitationPersistenceTest}, with foreign keys left on.
+ */
+@EnabledIfEnvironmentVariable(named = "TEST_DB_URL", matches = "jdbc:postgresql:.+")
+@DataJpaTest
+@Import({UserDataEraser.class, UserAnonymizer.class})
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@TestPropertySource(properties = {
+        "spring.datasource.url=${TEST_DB_URL}",
+        "spring.datasource.username=${TEST_DB_USER}",
+        "spring.datasource.password=${TEST_DB_PASSWORD}",
+        "spring.flyway.enabled=false",
+        "spring.jpa.hibernate.ddl-auto=validate"
+})
+class AccountPersistenceTest {
+
+    @Autowired
+    private PasswordResetTokenRepository resetTokens;
+    @Autowired
+    private BloodRequestRepository requests;
+    @Autowired
+    private UserBlockRepository blocks;
+    @Autowired
+    private UserDataEraser eraser;
+    @Autowired
+    private UserAnonymizer anonymizer;
+    @Autowired
+    private PiiTokenRepository piiTokens;
+    @Autowired
+    private UserRepository users;
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+    @Autowired
+    private EntityManager entityManager;
+
+    private User user;
+    private PiiToken email;
+
+    @BeforeEach
+    void saveUser() {
+        email = new PiiToken(PiiType.EMAIL, UUID.randomUUID().toString(), new byte[]{1});
+        entityManager.persist(email);
+        user = persistedUser(email);
+    }
+
+    @Test
+    void resetToken_isSavedAndFound() {
+        PasswordResetToken token = new PasswordResetToken();
+        token.setUser(user);
+        token.setTokenHash("hash");
+        token.setExpiresAt(LocalDateTime.now().plusMinutes(5));
+        resetTokens.saveAndFlush(token);
+
+        assertTrue(resetTokens.findByTokenHashAndUsedAtIsNull("hash").isPresent());
+    }
+
+    @Test
+    void erase_removesPersonalRowsAndPatientDetails() {
+        blocks.saveAndFlush(UserBlock.of(persistedUser(null), user, null));
+        BloodRequest request = openRequest();
+        entityManager.flush();
+
+        assertTrue(eraser.erase(user.getId()).isEmpty());
+
+        entityManager.clear();
+        assertNull(requests.findById(request.getId()).orElseThrow().getPatientName());
+        assertEquals(0, count("user_block WHERE blocked_user_id = ?", user.getId()));
+    }
+
+    @Test
+    void openRequests_areFoundByStatus() {
+        BloodRequest request = openRequest();
+
+        assertEquals(List.of(request.getId()),
+                requests.findIdsByRequesterAndStatusIn(user.getId(), List.of(RequestStatus.PENDING)));
+        assertTrue(requests.findIdsByRequesterAndStatusIn(user.getId(), List.of(RequestStatus.CANCELLED)).isEmpty());
+    }
+
+    @Test
+    void contact_isErasedOnlyWhenNobodyUsesIt() {
+        entityManager.flush();
+        eraser.eraseContact(email.getId());
+        assertEquals(1, count("pii_tokens WHERE id = ?", email.getId()));
+
+        user.setEmailToken(null);
+        entityManager.flush();
+        eraser.eraseContact(email.getId());
+        assertEquals(0, count("pii_tokens WHERE id = ?", email.getId()));
+    }
+
+    @Test
+    void anonymizedAccount_freesItsEmailForANewOne() {
+        PiiTokenizer tokenizer = new PiiTokenizer(piiTokens, "encryption-key", "hash-key");
+        String address = UUID.randomUUID() + "@example.com";
+        User abandoned = persistedUser(tokenizer.findOrCreate(address, PiiType.EMAIL));
+        entityManager.flush();
+
+        anonymizer.anonymize(abandoned);
+        User replacement = persistedUser(tokenizer.findOrCreate(address, PiiType.EMAIL));
+        entityManager.flush();
+        entityManager.clear();
+
+        PiiToken token = tokenizer.findByPlaintext(address).orElseThrow();
+        assertEquals(replacement.getId(), users.findByEmailToken(token).orElseThrow().getId());
+        assertNull(users.findById(abandoned.getId()).orElseThrow().getEmailToken());
+    }
+
+    @Test
+    void privacySettings_surviveSaving() {
+        user.setPrivacySettings(new PrivacySettingsDto(false, true, false).toMap());
+        entityManager.flush();
+        entityManager.clear();
+
+        assertEquals(new PrivacySettingsDto(false, true, false),
+                PrivacySettingsDto.of(users.findById(user.getId()).orElseThrow()));
+    }
+
+    private Integer count(String tableAndCondition, UUID id) {
+        return jdbcTemplate.queryForObject("SELECT count(*) FROM " + tableAndCondition, Integer.class, id);
+    }
+
+    private BloodRequest openRequest() {
+        BloodRequest request = new BloodRequest();
+        request.setRequester(user);
+        request.setBloodGroup(BloodGroup.A_POSITIVE);
+        request.setRequiredQuantity(1);
+        request.setStatus(RequestStatus.PENDING);
+        request.setUrgency(RequestUrgency.ROUTINE);
+        request.setPatientName("Patient");
+        request.setGeoLocation(dhaka());
+        request.setRequestTime(LocalDateTime.now());
+        request.setExpiresAt(LocalDateTime.now().plusDays(1));
+        entityManager.persist(request);
+        return request;
+    }
+
+    private User persistedUser(PiiToken emailToken) {
+        User person = new User("Test", "User", BloodGroup.A_POSITIVE);
+        person.setPassword("not-a-password");
+        person.setGeoLocation(dhaka());
+        person.setEmailToken(emailToken);
+        entityManager.persist(person);
+        return person;
+    }
+
+    private static GeoLocation dhaka() {
+        GeoLocation location = new GeoLocation();
+        location.setCity("Dhaka");
+        location.setDistrict("Dhaka");
+        location.setCountry("Bangladesh");
+        return location;
+    }
+}

@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.geosearch.application.service.geo;
 
+import com.bd.blooddonorfinder.shared.utils.ApproximateLocation;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.geo.Distance;
@@ -59,11 +60,17 @@ public class DonorGeoRedisService {
             return;
         }
         try {
-            redisTemplate.opsForGeo().add(geoKey, new Point(longitude, latitude), userId);
+            redisTemplate.opsForGeo().add(geoKey, new Point(
+                    ApproximateLocation.round(longitude), ApproximateLocation.round(latitude)), userId);
         } catch (RuntimeException e) {
             log.warn("Redis GEO upsert failed for userId={} (fast path degraded): {}",
                     userId, e.getMessage());
         }
+    }
+
+    /** Forgets a donor's position. Runs even when the fast path is off, so nothing old is left behind. */
+    public void remove(String userId) {
+        redisTemplate.opsForGeo().remove(geoKey, userId);
     }
 
     /**

@@ -2,7 +2,6 @@ package com.bd.blooddonorfinder.modules.chat.application.service;
 
 import com.bd.blooddonorfinder.modules.chat.application.dto.*;
 import com.bd.blooddonorfinder.modules.chat.application.service.chat.ChatPushService;
-import com.bd.blooddonorfinder.modules.chat.domain.model.ChatStatus;
 import com.bd.blooddonorfinder.modules.chat.domain.model.LiveLocationSession;
 import com.bd.blooddonorfinder.modules.chat.domain.model.chat.Chat;
 import com.bd.blooddonorfinder.modules.chat.domain.model.chat.ChatMessage;
@@ -22,8 +21,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -45,6 +42,7 @@ public class LiveLocationService {
     private final LiveLocationSessionRepository sessionRepository;
     private final ChatPushService pushService;
     private final GenericKafkaEventProducer eventProducer;
+    private final ChatWriteGuard writeGuard;
 
     /**
      * Start a live location tracking session in a chat.
@@ -53,7 +51,7 @@ public class LiveLocationService {
     @Transactional
     public LiveLocationDto startLiveLocation(UUID chatId, UUID senderId, StartLiveLocationRequest request) {
         Chat chat = requireParticipant(chatId, senderId);
-        requireActiveChat(chat);
+        writeGuard.requireWritable(chat);
 
         // Check if session already exists
         sessionRepository.findByChatIdAndSenderIdAndIsActiveTrue(chatId, senderId)
@@ -102,6 +100,7 @@ public class LiveLocationService {
     @Transactional
     public LiveLocationDto updateLocation(UUID chatId, UUID senderId, LiveLocationUpdateRequest request) {
         Chat chat = requireParticipant(chatId, senderId);
+        writeGuard.requireWritable(chat);
 
         LiveLocationSession session = sessionRepository.findByChatIdAndSenderIdAndIsActiveTrue(chatId, senderId)
                 .orElseThrow(() -> new AuthException(ErrorCode.INVALID_REQUEST,
@@ -224,11 +223,5 @@ public class LiveLocationService {
             throw new AuthException(ErrorCode.CHAT_FORBIDDEN, "Chat not found");
         }
         return chat;
-    }
-
-    private void requireActiveChat(Chat chat) {
-        if (!ChatStatus.ACTIVE.equals(chat.getStatus())) {
-            throw new AuthException(ErrorCode.CHAT_FORBIDDEN, "This chat is closed");
-        }
     }
 }

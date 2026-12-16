@@ -9,7 +9,6 @@ import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 @Repository
@@ -35,6 +34,4 @@ public interface DonationRecordRepository extends JpaRepository<DonationRecord, 
     List<DonationRecord> findDonorHistoryBefore(@Param("donorId") UUID donorId,
                                                 @Param("before") Instant before,
                                                 Pageable pageable);
-
-    Optional<DonationRecord> findByRequestId(UUID requestId);
 }

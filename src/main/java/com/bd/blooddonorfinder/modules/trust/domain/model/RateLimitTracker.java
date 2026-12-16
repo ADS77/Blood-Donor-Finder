@@ -42,8 +42,8 @@ public class RateLimitTracker {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
-    public void incrementCount() {
-        this.actionCount++;
+    public void incrementCount(int amount) {
+        this.actionCount += amount;
         this.lastActionAt = Instant.now();
     }
 

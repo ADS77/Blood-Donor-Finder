@@ -32,48 +32,93 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     boolean existsByPhoneToken(PiiToken phoneToken);
 
     List<User> findNearByAndBloodGroupAndGeoLocationCity(BloodGroup bloodGroup, String city);
-    List<User> findByGeoLocation_GeoStatusOrderByCreatedAtAsc(GeoStatus status, Pageable pageable);
+
+    /**
+     * Accounts whose town still has to be looked up: new ones first, then those
+     * that failed. After {@code quickAttempts} an account is only due again once
+     * its last attempt is older than {@code slowRetryBefore}. Claims older than
+     * {@code abandonedBefore} never finished and are due as well.
+     */
+    @Query("""
+           SELECT u.id FROM User u
+           WHERE (u.geoLocation.geoStatus = com.bd.blooddonorfinder.shared.domain.GeoStatus.PENDING
+                  AND (u.geoLocation.geoRetryCount < :quickAttempts
+                       OR u.geoLocation.geoClaimedAt IS NULL
+                       OR u.geoLocation.geoClaimedAt < :slowRetryBefore))
+              OR (u.geoLocation.geoStatus = com.bd.blooddonorfinder.shared.domain.GeoStatus.PROCESSING
+                  AND (u.geoLocation.geoClaimedAt IS NULL OR u.geoLocation.geoClaimedAt < :abandonedBefore))
+           ORDER BY u.geoLocation.geoRetryCount, u.createdAt
+           """)
+    List<UUID> findDueForGeoEnrichment(@Param("quickAttempts") int quickAttempts,
+                                       @Param("slowRetryBefore") Instant slowRetryBefore,
+                                       @Param("abandonedBefore") Instant abandonedBefore,
+                                       Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM User u WHERE u.id = :id")
     Optional<User> findByIdForUpdate(@Param("id") UUID id);
 
+    /** @return 0 when somebody else is on it, or there is nothing left to look up */
     @Transactional
     @Modifying(clearAutomatically = true)
-    @Query("UPDATE User u set u.geoLocation.geoStatus = 'PROCESSING', " +
-            "u.geoLocation.geoClaimedAt = CURRENT_TIMESTAMP "+
-            "where u.id = :id AND u.geoLocation.geoStatus = 'PENDING'")
-    int claimForGeoEnrichment(@Param("id") UUID id);
+    @Query("""
+           UPDATE User u SET u.geoLocation.geoStatus = com.bd.blooddonorfinder.shared.domain.GeoStatus.PROCESSING,
+                  u.geoLocation.geoClaimedAt = :now
+           WHERE u.id = :id
+             AND (u.geoLocation.geoStatus = com.bd.blooddonorfinder.shared.domain.GeoStatus.PENDING
+                  OR (u.geoLocation.geoStatus = com.bd.blooddonorfinder.shared.domain.GeoStatus.PROCESSING
+                      AND (u.geoLocation.geoClaimedAt IS NULL OR u.geoLocation.geoClaimedAt < :abandonedBefore)))
+           """)
+    int claimForGeoEnrichment(@Param("id") UUID id,
+                              @Param("now") Instant now,
+                              @Param("abandonedBefore") Instant abandonedBefore);
 
+    /** Only while the claim stands: a position the device sent during the lookup is kept. */
     @Transactional
     @Modifying
-    @Query("UPDATE User u SET u.geoLocation.geoStatus = :nextStatus, " +
-            "u.geoLocation.geoRetryCount = :attempts, " +
-            "u.geoLocation.geoLastError = :error " +
-            "WHERE u.id = :id")
+    @Query("""
+           UPDATE User u SET u.geoLocation.geoStatus = :nextStatus,
+                  u.geoLocation.geoRetryCount = :attempts,
+                  u.geoLocation.geoLastError = :error
+           WHERE u.id = :id
+             AND u.geoLocation.geoStatus = com.bd.blooddonorfinder.shared.domain.GeoStatus.PROCESSING
+           """)
     int updateGeoEnrichmentFailureStatus(@Param("id") UUID id,
                                          @Param("nextStatus") GeoStatus nextStatus,
                                          @Param("attempts") int attempts,
                                          @Param("error") String error);
 
+    /** Without the stamp, the donor would be asked the same night to confirm a brand-new position. */
     @Transactional
     @Modifying
-    @Query("UPDATE User u SET u.geoLocation.latitude = :lat, u.geoLocation.longitude = :lon, " +
-            "u.geoLocation.geoStatus = :status WHERE u.id = :id AND u.geoLocation.geoStatus = 'PROCESSING'")
+    @Query("""
+           UPDATE User u SET u.geoLocation.latitude = :lat, u.geoLocation.longitude = :lon,
+                  u.geoLocation.geoStatus = :status, u.geoLocation.geoUpdatedAt = :foundAt,
+                  u.geoLocation.geoLastError = NULL
+           WHERE u.id = :id
+             AND u.geoLocation.geoStatus = com.bd.blooddonorfinder.shared.domain.GeoStatus.PROCESSING
+           """)
     int applyGeoEnrichment(@Param("id") UUID id,
                            @Param("lat") Double lat,
                            @Param("lon") Double lon,
-                           @Param("status") GeoStatus status);
+                           @Param("status") GeoStatus status,
+                           @Param("foundAt") Instant foundAt);
 
+    /**
+     * Events can arrive late, so a position is only written when the saved one
+     * is not newer than {@code notNewerThan}.
+     */
     @Transactional
     @Modifying
     @Query("UPDATE User u SET u.geoLocation.latitude = :lat, u.geoLocation.longitude = :lon, " +
             "u.geoLocation.geoUpdatedAt = :geoUpdatedAt, u.geoLocation.geoReconfirmRequestedAt = NULL " +
-            "WHERE u.id = :id")
+            "WHERE u.id = :id AND u.isActive = true " +
+            "AND (u.geoLocation.geoUpdatedAt IS NULL OR u.geoLocation.geoUpdatedAt <= :notNewerThan)")
     int applyLocationUpdate(@Param("id") UUID id,
                             @Param("lat") Double lat,
                             @Param("lon") Double lon,
-                            @Param("geoUpdatedAt") Instant geoUpdatedAt);
+                            @Param("geoUpdatedAt") Instant geoUpdatedAt,
+                            @Param("notNewerThan") Instant notNewerThan);
 
     /**
      * Donors eligible for a location-reconfirmation email: still available, but their

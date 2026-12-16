@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.geosearch.domain.model.es.documents;
 
+import com.bd.blooddonorfinder.shared.utils.ApproximateLocation;
 import com.bd.blooddonorfinder.shared.messaging.model.events.UserRegisteredEvent;
 import com.bd.blooddonorfinder.shared.utils.constants.ElasticIndexes;
 import lombok.*;
@@ -54,6 +55,9 @@ public class RegisteredDonorDocument {
     @Field(type = FieldType.Boolean)
     private Boolean isVerified;
 
+    @Field(type = FieldType.Boolean)
+    private Boolean isAvailable;
+
     @Field(type = FieldType.Keyword)
     private String imgUrl;
 
@@ -79,6 +83,15 @@ public class RegisteredDonorDocument {
     @Field(type = FieldType.Long)
     private Long version;
 
+    /**
+     * The index only ever holds an approximate position. Search filters and
+     * sorts by it, so no combination of searches can work out a donor's home.
+     */
+    public void setLocation(GeoPoint location) {
+        this.location = location == null ? null : new GeoPoint(
+                ApproximateLocation.round(location.getLat()), ApproximateLocation.round(location.getLon()));
+    }
+
     public static RegisteredDonorDocument from (UserRegisteredEvent event){
         RegisteredDonorDocument doc =  RegisteredDonorDocument.builder()
                 .id(event.getUserId().toString())
@@ -90,6 +103,7 @@ public class RegisteredDonorDocument {
                 .district(event.getDistrict())
                 .country(event.getCountry())
                 .isVerified(event.getIsVerified())
+                .isAvailable(event.getIsAvailable() != null ? event.getIsAvailable() : true)
                 .imgUrl(event.getImgUrl())
                 .lastDonationDate(event.getLastDonationDate())
                 .rating(event.getRating())

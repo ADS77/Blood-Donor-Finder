@@ -1,9 +1,9 @@
 package com.bd.blooddonorfinder.modules.donation.application.service;
 
+import com.bd.blooddonorfinder.shared.exception.ResourceNotFoundException;
 import com.bd.blooddonorfinder.modules.donation.application.dto.DonationEvidenceDto;
 import com.bd.blooddonorfinder.modules.donation.application.dto.EvidenceUploadRequest;
 import com.bd.blooddonorfinder.modules.donation.domain.model.DonationEvidence;
-import com.bd.blooddonorfinder.modules.donation.domain.model.EvidenceFileType;
 import com.bd.blooddonorfinder.modules.donation.domain.repository.DonationEvidenceRepository;
 import com.bd.blooddonorfinder.modules.request.domain.model.BloodRequest;
 import com.bd.blooddonorfinder.modules.request.domain.repository.BloodRequestRepository;
@@ -29,17 +29,16 @@ public class DonationEvidenceService {
 
     @Transactional
     public DonationEvidenceDto uploadEvidence(UUID uploaderId, EvidenceUploadRequest request) {
-        BloodRequest donation = requestRepository.findById(request.getDonationId())
-                .orElseThrow(() -> new RuntimeException("Donation not found"));
+        BloodRequest donation = findForParticipant(request.getDonationId(), uploaderId);
 
         User uploader = userRepository.findById(uploaderId)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
         DonationEvidence evidence = new DonationEvidence();
         evidence.setDonation(donation);
         evidence.setUploader(uploader);
         evidence.setFileUrl(request.getFileUrl());
-        evidence.setFileType(EvidenceFileType.valueOf(request.getFileType()));
+        evidence.setFileType(request.getFileType());
         evidence.setFileSizeBytes(request.getFileSizeBytes());
         evidence.setMimeType(request.getMimeType());
         evidence.setDescription(request.getDescription());
@@ -51,7 +50,8 @@ public class DonationEvidenceService {
     }
 
     @Transactional(readOnly = true)
-    public List<DonationEvidenceDto> getDonationEvidence(UUID donationId) {
+    public List<DonationEvidenceDto> getDonationEvidence(UUID donationId, UUID callerId) {
+        findForParticipant(donationId, callerId);
         return evidenceRepository.findByDonationIdOrderByCreatedAtDesc(donationId)
                 .stream()
                 .map(this::toDto)
@@ -69,10 +69,10 @@ public class DonationEvidenceService {
     @Transactional
     public void verifyEvidence(UUID evidenceId, UUID adminId) {
         DonationEvidence evidence = evidenceRepository.findById(evidenceId)
-                .orElseThrow(() -> new RuntimeException("Evidence not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Evidence not found"));
 
         User admin = userRepository.findById(adminId)
-                .orElseThrow(() -> new RuntimeException("Admin not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Admin not found"));
 
         evidence.verify(admin);
         evidenceRepository.save(evidence);
@@ -82,14 +82,21 @@ public class DonationEvidenceService {
     @Transactional
     public void rejectEvidence(UUID evidenceId, UUID adminId, String reason) {
         DonationEvidence evidence = evidenceRepository.findById(evidenceId)
-                .orElseThrow(() -> new RuntimeException("Evidence not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Evidence not found"));
 
         User admin = userRepository.findById(adminId)
-                .orElseThrow(() -> new RuntimeException("Admin not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Admin not found"));
 
         evidence.reject(admin, reason);
         evidenceRepository.save(evidence);
         log.info("Evidence {} rejected by admin {}", evidenceId, adminId);
+    }
+
+    private BloodRequest findForParticipant(UUID donationId, UUID userId) {
+        // Outsiders get the same answer as for an unknown id
+        return requestRepository.findById(donationId)
+                .filter(request -> request.getRequester().getId().equals(userId) || request.hasDonor(userId))
+                .orElseThrow(() -> new ResourceNotFoundException("Donation", donationId));
     }
 
     private DonationEvidenceDto toDto(DonationEvidence evidence) {

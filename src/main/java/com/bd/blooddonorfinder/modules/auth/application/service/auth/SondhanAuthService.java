@@ -21,6 +21,7 @@ import com.bd.blooddonorfinder.shared.security.context.SondhanClientContext;
 import com.bd.blooddonorfinder.shared.security.exception.InvalidJwtTokenException;
 import com.bd.blooddonorfinder.shared.security.jwt.JwtTokenProvider;
 import com.bd.blooddonorfinder.modules.auth.application.service.OtpService;
+import com.bd.blooddonorfinder.modules.user.application.service.RegistrationService;
 import com.bd.blooddonorfinder.modules.user.application.service.UserService;
 import com.bd.blooddonorfinder.shared.infrastructure.audit.audit.AuditService;
 import com.bd.blooddonorfinder.modules.auth.application.service.otp.OtpIssuanceService;
@@ -56,6 +57,7 @@ public class SondhanAuthService implements AuthService {
     private final JwtTokenProvider tokenProvider;
     private final TokenStorageService tokenStorageService;
     private final AuthFailureRateLimiter authFailureRateLimiter;
+    private final RegistrationService registrationService;
 
     /**
      * A valid BCrypt hash used to keep the response time of "unknown user"
@@ -72,7 +74,8 @@ public class SondhanAuthService implements AuthService {
                               AuditService auditService,
                               JwtTokenProvider tokenProvider,
                               TokenStorageService tokenStorageService,
-                              AuthFailureRateLimiter authFailureRateLimiter) {
+                              AuthFailureRateLimiter authFailureRateLimiter,
+                              RegistrationService registrationService) {
         this.userService = userService;
         this.passwordEncoder = passwordEncoder;
         this.userDetailsService = userDetailsService;
@@ -82,6 +85,7 @@ public class SondhanAuthService implements AuthService {
         this.tokenProvider = tokenProvider;
         this.tokenStorageService = tokenStorageService;
         this.authFailureRateLimiter = authFailureRateLimiter;
+        this.registrationService = registrationService;
         this.dummyPasswordHash = passwordEncoder.encode("dummy-" + UUID.randomUUID());
     }
 
@@ -126,23 +130,10 @@ public class SondhanAuthService implements AuthService {
 
             validateLoginAllowed(user, clientContext);
 
-            UserPrincipal principal = userDetailsService.buildPrincipal(user);
-            TokenResponse tokenResponse;
-            try {
-                tokenResponse = tokenProvider.getTokenPair(principal);
-            } catch (InvalidJwtTokenException e) {
-                log.error("Failed to create token pair for userId: {}", user.getId(), e);
-                throw new AuthenticationServiceException("Unable to complete authentication", e);
-            }
-
-            auditService.log(AuditEvent.LOGIN, principal.getId(),
+            AuthResponse authResponse = signIn(user);
+            auditService.log(AuditEvent.LOGIN, user.getId(),
                     clientContext.getIpAddress(), clientContext.getUserAgent(), "{\"success\":true}");
-            log.info("Login successful for userId={}, ip={}", principal.getId(), clientContext.getIpAddress());
-
-            AuthResponse authResponse = AuthResponse.builder()
-                    .username(principal.getUsername())
-                    .tokenResponse(tokenResponse)
-                    .build();
+            log.info("Login successful for userId={}, ip={}", user.getId(), clientContext.getIpAddress());
             return RestApiResponse.success(authResponse, "Login successful");
         } catch (RuntimeException e) {
             if (!(e instanceof RateLimitExceededException)) {
@@ -160,7 +151,7 @@ public class SondhanAuthService implements AuthService {
     @Override
     @Transactional
     public RestApiResponse<OtpSentResponse> register(RegisterRequest registerRequest, SondhanClientContext clientContext) {
-        OtpSentResponse otpSentResponse = userService.registerNewUser(
+        OtpSentResponse otpSentResponse = registrationService.register(
                 registerRequest, clientContext.getIpAddress(), clientContext.getUserAgent());
 
         if (otpSentResponse == null) {
@@ -271,76 +262,16 @@ public class SondhanAuthService implements AuthService {
         authFailureRateLimiter.checkAllowed(scope, ipAddress, subject);
         try {
             OtpPurpose purpose = Utils.parseOtpPurpose(request.getPurpose());
-            User user;
-            try {
-                user = userService.findById(request.getUserId());
-            } catch (AuthException e) {
-                // SECURITY: don't reveal whether a user_id exists — return the
-                // same generic OTP error an unknown id would produce.
-                log.warn("OTP verification for non-existent user_id={} from ip={}",
-                        request.getUserId(), clientContext.getIpAddress());
-                throw new OtpExpiredException(ErrorCode.OTP_EXPIRED,
-                        OtpService.NO_ACTIVE_OTP_MESSAGE);
-            }
-            validateOtpPurpose(user, purpose);
-            try {
-                log.debug("Verifying otp for purpose : {}...", purpose);
-                otpService.verifyOtp(user, request.getOtp(), purpose);
-            } catch (InvalidOtpException | OtpExpiredException e) {
-                log.warn("Failed to verify Otp for userId: {}, purpose: {}, cause: {}",
-                        request.getUserId(), purpose, e.getMessage());
-                auditService.log(AuditEvent.OTP_FAILED,
-                        user.getId(),
-                        clientContext.getIpAddress(),
-                        clientContext.getUserAgent(),
-                        "{\"purpose\":\"" + purpose + "\"}");
-                throw e;
-            } catch (OtpAlreadyUsedException e) {
-                auditService.log(
-                        AuditEvent.OTP_REUSE_ATTEMPT,
-                        user.getId(),
-                        clientContext.getIpAddress(),
-                        clientContext.getUserAgent(),
-                        "{\"purpose\":\"" + purpose + "\"}"
-                );
-                throw e;
-            }
+            requireRegistrationPurpose(purpose);
+            User user = findAccountToConfirm(request.getUserId(), ipAddress);
+            validateRegistrationOtp(user);
+            checkCode(user, request.getOtp(), purpose, clientContext);
 
-            completeOtpVerification(user, purpose);
+            userService.completeRegistrationAfterOtpVerification(user);
             userService.saveUser(user);
 
-            if (!purpose.isIssueAuthToken()) {
-                log.debug("Otp verification successful, purpose : {}, no auth token issued", purpose);
-                auditService.log(
-                        AuditEvent.OTP_VERIFIED,
-                        user.getId(),
-                        clientContext.getIpAddress(),
-                        clientContext.getUserAgent(),
-                        "{\"purpose\":\"" + purpose + "\"}"
-                );
-                return RestApiResponse.success(AuthResponse.builder().build(), "OTP verified");
-            }
-
-            User reloadedUser = userService.getUserWithRolePermissions(user.getId());
-            UserPrincipal principal = userDetailsService.buildPrincipal(reloadedUser);
-            TokenResponse tokenResponse;
-            try {
-                tokenResponse = tokenProvider.getTokenPair(principal);
-            } catch (InvalidJwtTokenException e) {
-                log.error("Failed to create token pair for userId: {}...", user.getId(), e);
-                throw new AuthenticationServiceException("Unable to complete authentication", e);
-            }
-
-            log.debug("......After successful otp verification for:{}, auth token created...", purpose);
-            auditService.log(AuditEvent.OTP_VERIFIED,
-                    principal.getId(),
-                    clientContext.getIpAddress(),
-                    clientContext.getUserAgent());
-
-            AuthResponse authResponse = AuthResponse.builder()
-                    .username(principal.getUsername())
-                    .tokenResponse(tokenResponse)
-                    .build();
+            AuthResponse authResponse = signIn(userService.getUserWithRolePermissions(user.getId()));
+            auditService.log(AuditEvent.OTP_VERIFIED, user.getId(), ipAddress, clientContext.getUserAgent());
             return RestApiResponse.success(authResponse, "OTP verified");
         } catch (RuntimeException e) {
             if (!(e instanceof RateLimitExceededException)) {
@@ -355,9 +286,13 @@ public class SondhanAuthService implements AuthService {
     public RestApiResponse<OtpSentResponse> resendOtp(SondhanClientContext clientContext,
                                                       ResendOtpRequest request) {
         OtpPurpose purpose = Utils.parseOtpPurpose(request.getPurpose());
+        // Checked before the lookup, so the answer is the same for unknown users
+        requireRegistrationPurpose(purpose);
         // Non-throwing lookup: the throwing findById runs in this transaction and
         // would mark it rollback-only when caught, turning the decoy into a 500.
-        User user = userService.findOptionalById(request.getUserId()).orElse(null);
+        User user = userService.findOptionalById(request.getUserId())
+                .filter(User::isEnabled) // replaced by a newer registration
+                .orElse(null);
         if (user == null) {
             // SECURITY: same decoy contract as verification — an unknown user_id
             // reads exactly like a real one ("OTP sent", nothing delivered), so
@@ -367,9 +302,8 @@ public class SondhanAuthService implements AuthService {
             return Utils.buildSuccessRestResponse(HttpStatus.OK,
                     new OtpSentResponse(request.getUserId(), "OTP sent", 180));
         }
-        // Reuse the same purpose rules as verification so a resend cannot
-        // bypass lockout, verification state or unsupported-purpose checks.
-        validateOtpPurpose(user, purpose);
+        // Same rules as verification, so a resend cannot bypass lockout or verification state
+        validateRegistrationOtp(user);
 
         int ttl = otpIssuanceService.issue(user, purpose);
         auditService.log(AuditEvent.OTP_SENT,
@@ -381,6 +315,51 @@ public class SondhanAuthService implements AuthService {
 
         return Utils.buildSuccessRestResponse(HttpStatus.OK,
                 new OtpSentResponse(user.getId(), "OTP sent", ttl));
+    }
+
+    /** An unknown id gets the same answer as an expired code, so ids cannot be probed. */
+    private User findAccountToConfirm(UUID userId, String ipAddress) {
+        try {
+            return userService.findById(userId);
+        } catch (AuthException e) {
+            log.warn("OTP verification for non-existent user_id={} from ip={}", userId, ipAddress);
+            throw new OtpExpiredException(ErrorCode.OTP_EXPIRED, OtpService.NO_ACTIVE_OTP_MESSAGE);
+        }
+    }
+
+    /** Checks the code; a wrong, expired or reused one is written to the audit log. */
+    private void checkCode(User user, String code, OtpPurpose purpose, SondhanClientContext clientContext) {
+        try {
+            otpService.verifyOtp(user, code, purpose);
+        } catch (InvalidOtpException | OtpExpiredException e) {
+            log.warn("Failed to verify Otp for userId: {}, purpose: {}, cause: {}",
+                    user.getId(), purpose, e.getMessage());
+            auditRejectedCode(AuditEvent.OTP_FAILED, user, purpose, clientContext);
+            throw e;
+        } catch (OtpAlreadyUsedException e) {
+            auditRejectedCode(AuditEvent.OTP_REUSE_ATTEMPT, user, purpose, clientContext);
+            throw e;
+        }
+    }
+
+    private void auditRejectedCode(AuditEvent event, User user, OtpPurpose purpose,
+                                   SondhanClientContext clientContext) {
+        auditService.log(event, user.getId(), clientContext.getIpAddress(), clientContext.getUserAgent(),
+                "{\"purpose\":\"" + purpose + "\"}");
+    }
+
+    /** Issues the tokens for an account that has already proven who it is. */
+    private AuthResponse signIn(User user) {
+        UserPrincipal principal = userDetailsService.buildPrincipal(user);
+        try {
+            return AuthResponse.builder()
+                    .username(principal.getUsername())
+                    .tokenResponse(tokenProvider.getTokenPair(principal))
+                    .build();
+        } catch (InvalidJwtTokenException e) {
+            log.error("Failed to create token pair for userId: {}", user.getId(), e);
+            throw new AuthenticationServiceException("Unable to complete authentication", e);
+        }
     }
 
     private String normalizeIdentifier(String identifier) {
@@ -402,7 +381,7 @@ public class SondhanAuthService implements AuthService {
             auditService.log(AuditEvent.LOGIN, user.getId(),
                     clientContext.getIpAddress(), clientContext.getUserAgent(),
                     "{\"success\":false,\"reason\":\"USER_NOT_VERIFIED\"}");
-            throw new UserNotVerifiedException(ErrorCode.USER_NOT_VERIFIED, "User is not verified");
+            throw new UserNotVerifiedException(user.getId(), "User is not verified");
         }
         if (!isAccountActive(user)) {
             auditService.log(AuditEvent.LOGIN, user.getId(),
@@ -447,45 +426,26 @@ public class SondhanAuthService implements AuthService {
         }
     }
 
-    private void completeOtpVerification(User user, OtpPurpose purpose) {
-        switch (purpose) {
-            case REGISTER -> userService.completeRegistrationAfterOtpVerification(user);
-            case LOGIN -> userService.completeLoginAfterOtpVerification(user);
-            default -> throw new InvalidOtpPurposeException(
-                    ErrorCode.UNSUPPORTED_OTP_PURPOSE, "Unsupported OTP purpose: " + purpose);
-        }
-    }
-
-    private void validateOtpPurpose(User user, OtpPurpose purpose) {
-        if (user.isLocked()) {
-            throw new AccountLockedException(ErrorCode.ACCOUNT_LOCKED,
-                    "User account is locked. Try again after: " + user.getLockedUntil());
-        }
-        switch (purpose) {
-            case REGISTER -> validateRegistrationOtp(user);
-            case LOGIN -> validateLoginOtp(user);
-            default -> throw new InvalidOtpPurposeException(
+    /**
+     * Only registration may be confirmed by a code alone. User ids are visible
+     * to other users, so a LOGIN code would let anyone sign in to an account
+     * without its password.
+     */
+    private static void requireRegistrationPurpose(OtpPurpose purpose) {
+        if (purpose != OtpPurpose.REGISTER) {
+            throw new InvalidOtpPurposeException(
                     ErrorCode.UNSUPPORTED_OTP_PURPOSE, "Unsupported OTP purpose: " + purpose);
         }
     }
 
     private void validateRegistrationOtp(User user) {
-        if (Boolean.TRUE.equals(user.getIsVerified())) {
-            throw new AuthException(ErrorCode.ALREADY_VERIFIED,
-                    "User is already registered and verified");
-        }
-    }
-
-    private void validateLoginOtp(User user) {
         if (user.isLocked()) {
             throw new AccountLockedException(ErrorCode.ACCOUNT_LOCKED,
                     "User account is locked. Try again after: " + user.getLockedUntil());
         }
-        if (!Boolean.TRUE.equals(user.getIsVerified())) {
-            throw new UserNotVerifiedException(ErrorCode.USER_NOT_VERIFIED, "User is not verified");
-        }
-        if (!isAccountActive(user)) {
-            throw new AuthException(ErrorCode.UNAUTHORIZED, "Account is disabled");
+        if (Boolean.TRUE.equals(user.getIsVerified())) {
+            throw new AuthException(ErrorCode.ALREADY_VERIFIED,
+                    "User is already registered and verified");
         }
     }
 }

@@ -1,6 +1,9 @@
 package com.bd.blooddonorfinder.modules.request.adapter.in.web;
 
 import com.bd.blooddonorfinder.shared.domain.BloodGroup;
+import com.bd.blooddonorfinder.payload.request.LocationInput;
+import com.bd.blooddonorfinder.shared.exception.InvalidOperationException;
+import com.bd.blooddonorfinder.modules.geosearch.application.service.PlaceLocator;
 import com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus;
 import com.bd.blooddonorfinder.modules.request.domain.model.RequestUrgency;
 import com.bd.blooddonorfinder.modules.request.application.dto.BloodRequestScope;
@@ -33,9 +36,11 @@ import java.util.UUID;
 @RequestMapping("/api/blood-request")
 public class BloodRequestController {
     private final BloodRequestService bloodRequestService;
+    private final PlaceLocator placeLocator;
 
-    public BloodRequestController(BloodRequestService bloodRequestService) {
+    public BloodRequestController(BloodRequestService bloodRequestService, PlaceLocator placeLocator) {
         this.bloodRequestService = bloodRequestService;
+        this.placeLocator = placeLocator;
     }
 
     /**
@@ -77,14 +82,31 @@ public class BloodRequestController {
     public ResponseEntity<RestApiResponse<BloodRequestViewDto>> createBloodRequest(
             @AuthenticationPrincipal UserPrincipal principal,
             @Valid @RequestBody BloodRequestDto bloodRequestDto) {
+        locateHospital(bloodRequestDto);
         return ResponseEntity.ok()
                 .body(bloodRequestService.createBloodRequest(principal.getId(), bloodRequestDto));
     }
 
     /**
-     * Requester cancels their own pending request. No donor is attached yet in
-     * PENDING, so there is nothing to notify — the request simply stops being
-     * visible to donors.
+     * Donors are matched around the hospital. Unless the requester is there and
+     * sent its position, it is looked up here, before any transaction starts.
+     */
+    private void locateHospital(BloodRequestDto request) {
+        LocationInput place = request.getGeoLocation();
+        if (place.hasCoordinates()) {
+            return;
+        }
+        PlaceLocator.Coordinates found = placeLocator.locateHospital(request.getHospitalName(), place.toGeoLocation())
+                .orElseThrow(() -> new InvalidOperationException(
+                        "We could not find this city on the map. Please check the city and district."));
+        place.setLatitude(found.latitude());
+        place.setLongitude(found.longitude());
+    }
+
+    /**
+     * Requester cancels their own request, also after donors accepted: those
+     * donors are notified and their chats are closed. Not possible once a donor
+     * has reported their donation.
      */
     @PostMapping("/{id}/cancel")
     public ResponseEntity<RestApiResponse<BloodRequestViewDto>> cancelRequest(
@@ -107,5 +129,20 @@ public class BloodRequestController {
             @AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok()
                 .body(bloodRequestService.acceptRequest(requestId, principal.getId()));
+    }
+
+    /**
+     * Donor withdraws their acceptance before completing the donation.
+     * Only ACTIVE acceptances can be withdrawn. The request may need more donors
+     * after a withdrawal, reverting to PENDING if no active donors remain.
+     */
+    @PreAuthorize("hasAnyRole('DONOR','ORG_ADMIN','SYSTEM_ADMIN')")
+    @PostMapping("/{id}/withdraw")
+    public ResponseEntity<RestApiResponse<BloodRequestViewDto>> withdrawAcceptance(
+            @PathVariable("id") UUID requestId,
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestParam(value = "reason", required = false) String reason) {
+        return ResponseEntity.ok()
+                .body(bloodRequestService.withdrawAcceptance(requestId, principal.getId(), reason));
     }
 }

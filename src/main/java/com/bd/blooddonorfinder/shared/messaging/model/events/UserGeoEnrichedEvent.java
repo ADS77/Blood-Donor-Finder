@@ -2,7 +2,6 @@ package com.bd.blooddonorfinder.shared.messaging.model.events;
 
 import com.bd.blooddonorfinder.shared.messaging.model.BaseEvent;
 import com.bd.blooddonorfinder.shared.messaging.model.topic.KafkaTopics;
-import com.bd.blooddonorfinder.payload.response.GeoResponse;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.shared.domain.GeoStatus;
 import lombok.Getter;
@@ -23,12 +22,12 @@ public class UserGeoEnrichedEvent extends BaseEvent {
     public UserGeoEnrichedEvent(){
         super(KafkaTopics.USER_GEO_ENRICHED, "UserGeoEnrichmentEvent");
     }
-    public static UserGeoEnrichedEvent from(User user, GeoResponse geoResponse){
+    public static UserGeoEnrichedEvent from(User user, BigDecimal latitude, BigDecimal longitude){
         UserGeoEnrichedEvent event = new UserGeoEnrichedEvent();
         event.setUserId(user.getId());
         event.setGeoStatus(GeoStatus.COMPLETED);
-        event.setLatitude(geoResponse.getLatitude());
-        event.setLongitude(geoResponse.getLongitude());
+        event.setLatitude(latitude);
+        event.setLongitude(longitude);
         event.setAggregateId(String.valueOf(user.getId()));
         event.setVersion(user.getVersion());
         return event;

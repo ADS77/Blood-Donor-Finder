@@ -1,18 +1,26 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.user.application.service.BlockService;
+import com.bd.blooddonorfinder.modules.chat.application.service.ChatService;
 import com.bd.blooddonorfinder.modules.notification.application.service.NotificationService;
+import com.bd.blooddonorfinder.modules.request.application.dto.BloodRequestDto;
 import com.bd.blooddonorfinder.modules.request.application.dto.BloodRequestScope;
 import com.bd.blooddonorfinder.modules.request.application.dto.BloodRequestViewDto;
 import com.bd.blooddonorfinder.modules.request.application.service.BloodRequestServiceImpl;
+import com.bd.blooddonorfinder.modules.request.application.service.RequestDeadlinePolicy;
 import com.bd.blooddonorfinder.modules.request.domain.model.BloodRequest;
 import com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus;
 import com.bd.blooddonorfinder.modules.request.domain.model.RequestUrgency;
 import com.bd.blooddonorfinder.modules.request.domain.repository.BloodRequestRepository;
+import com.bd.blooddonorfinder.modules.request.domain.repository.DonorAcceptanceRepository;
+import com.bd.blooddonorfinder.modules.request.domain.repository.InvitationRepository;
+import com.bd.blooddonorfinder.modules.request.domain.repository.RequestScheduleRepository;
 import com.bd.blooddonorfinder.modules.request.domain.repository.es.BloodRequestSearchRepository;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
 import com.bd.blooddonorfinder.payload.request.BloodRequestQuery;
 import com.bd.blooddonorfinder.payload.response.PageResponse;
+import com.bd.blooddonorfinder.payload.request.LocationInput;
 import com.bd.blooddonorfinder.shared.domain.BloodGroup;
 import com.bd.blooddonorfinder.shared.exception.AuthException;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
@@ -25,6 +33,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -33,6 +42,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -51,33 +61,73 @@ class BloodRequestQueryTest {
     @Mock
     private BloodRequestRepository bloodRequestRepository;
     @Mock
+    private DonorAcceptanceRepository donorAcceptanceRepository;
+    @Mock
+    private InvitationRepository invitationRepository;
+    @Mock
+    private RequestScheduleRepository scheduleRepository;
+    @Mock
+    private ChatService chatService;
+    @Mock
     private UserRepository userRepository;
     @Mock
     private NotificationService notificationService;
     @Mock
     private BloodRequestSearchRepository bloodRequestSearchRepository;
 
+    @Mock
+    private BlockService blockService;
+
     private BloodRequestServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new BloodRequestServiceImpl(bloodRequestRepository, userRepository, notificationService, bloodRequestSearchRepository);
+        service = new BloodRequestServiceImpl(bloodRequestRepository, donorAcceptanceRepository, invitationRepository, scheduleRepository, userRepository, chatService, notificationService, bloodRequestSearchRepository,
+                new RequestDeadlinePolicy(72, 24, 6, 30),
+                blockService);
     }
 
     @Test
-    void listOpen_isThePendingFeedAndIgnoresCallerIdentity() {
+    void create_storesTheHospitalAndPatientDetails() {
+        ReflectionTestUtils.setField(service, "maxActiveRequestsPerRequester", 3);
+        User requester = new User();
+        requester.setId(UUID.randomUUID());
+        BloodRequestDto dto = new BloodRequestDto();
+        dto.setNeededBloodGroup(BloodGroup.O_NEGATIVE);
+        dto.setQuantity(1);
+        LocationInput place = new LocationInput();
+        place.setCity("Dhaka");
+        dto.setGeoLocation(place);
+        dto.setHospitalName(" Square Hospital ");
+        dto.setPatientName("Mr. Karim");
+        dto.setInstructions("  ");
+        when(userRepository.findById(requester.getId())).thenReturn(Optional.of(requester));
+        when(bloodRequestRepository.save(any())).thenAnswer(call -> {
+            BloodRequest saved = call.getArgument(0);
+            saved.setId(UUID.randomUUID());
+            return saved;
+        });
+
+        service.createBloodRequest(requester.getId(), dto);
+
+        ArgumentCaptor<BloodRequest> saved = ArgumentCaptor.forClass(BloodRequest.class);
+        verify(bloodRequestRepository).save(saved.capture());
+        assertEquals("Square Hospital", saved.getValue().getHospitalName());
+        assertEquals("Mr. Karim", saved.getValue().getPatientName());
+        assertNull(saved.getValue().getInstructions());
+    }
+
+    @Test
+    void listOpen_isTheFeedOfRequestsAcceptingDonorsAndIgnoresCallerIdentity() {
         UUID caller = UUID.randomUUID();
         BloodRequest request = request(UUID.randomUUID(), null, RequestStatus.PENDING);
-        when(bloodRequestRepository.search(any(), any(), any(), any(), any(), any(Pageable.class)))
+        when(bloodRequestRepository.searchAcceptingDonors(any(), any(), any(), any(Pageable.class)))
                 .thenReturn(pageOf(request));
 
         PageResponse<BloodRequestViewDto> response = service.listRequests(
                 caller, new BloodRequestQuery(null, null, null, null), 0, 20);
 
-        ArgumentCaptor<Collection<RequestStatus>> statuses = statusesCaptor();
-        verify(bloodRequestRepository).search(statuses.capture(), isNull(), isNull(),
-                isNull(), isNull(), any(Pageable.class));
-        assertEquals(List.of(RequestStatus.PENDING), List.copyOf(statuses.getValue()));
+        verify(bloodRequestRepository).searchAcceptingDonors(any(), isNull(), isNull(), any(Pageable.class));
         assertEquals(1, response.data().size());
         assertEquals(RequestStatus.PENDING.name(), response.data().get(0).status());
         assertEquals(0, response.page());

@@ -12,6 +12,7 @@ import com.bd.blooddonorfinder.shared.exception.OtpAlreadyUsedException;
 import com.bd.blooddonorfinder.shared.exception.OtpExpiredException;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
 import com.bd.blooddonorfinder.shared.utils.HashUtils;
+import com.bd.blooddonorfinder.shared.ratelimit.RateLimiter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -47,6 +48,8 @@ class OtpServiceTest {
     private PiiService piiService;
     @Mock
     private OtpFailureTracker otpFailureTracker;
+    @Mock
+    private RateLimiter rateLimiter;
 
     private OtpService otpService;
     private User user;
@@ -54,7 +57,7 @@ class OtpServiceTest {
     @BeforeEach
     void setUp() {
         otpService = new OtpService(
-                otpCodeRepository, redisTemplate, piiService, otpFailureTracker);
+                otpCodeRepository, redisTemplate, piiService, otpFailureTracker, rateLimiter);
         ReflectionTestUtils.setField(otpService, "otpHashKey", HASH_KEY);
 
         user = new User();

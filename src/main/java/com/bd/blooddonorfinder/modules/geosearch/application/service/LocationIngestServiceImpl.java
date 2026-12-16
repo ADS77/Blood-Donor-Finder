@@ -6,6 +6,7 @@ import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
 import com.bd.blooddonorfinder.shared.messaging.model.events.UserLocationUpdatedEvent;
 import com.bd.blooddonorfinder.shared.messaging.producer.GenericKafkaEventProducer;
 import com.bd.blooddonorfinder.shared.domain.GeoLocation;
+import com.bd.blooddonorfinder.shared.domain.GeoStatus;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.payload.request.LocationUpdateRequest;
 import com.bd.blooddonorfinder.payload.response.LocationUpdateResponse;
@@ -96,6 +97,8 @@ public class LocationIngestServiceImpl implements LocationIngestService {
         geo.setLatitude(BigDecimal.valueOf(request.getLatitude()).setScale(6, RoundingMode.HALF_UP));
         geo.setLongitude(BigDecimal.valueOf(request.getLongitude()).setScale(6, RoundingMode.HALF_UP));
         geo.setGeoUpdatedAt(now);
+        // Otherwise the enrichment worker would replace this with the centre of the town
+        geo.setGeoStatus(GeoStatus.COMPLETED);
         geo.setGeoReconfirmRequestedAt(null); // a confirmed update clears any pending reconfirmation
         user.setUpdatedAt(java.time.LocalDateTime.now());
         userRepository.save(user);

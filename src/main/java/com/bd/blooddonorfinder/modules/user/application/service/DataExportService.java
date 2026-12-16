@@ -1,82 +1,52 @@
 package com.bd.blooddonorfinder.modules.user.application.service;
 
-import com.bd.blooddonorfinder.modules.user.application.dto.DataExportRequestDto;
-import com.bd.blooddonorfinder.modules.user.domain.model.DataExportRequest;
-import com.bd.blooddonorfinder.modules.user.domain.model.User;
-import com.bd.blooddonorfinder.modules.user.domain.repository.DataExportRequestRepository;
-import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
-import com.bd.blooddonorfinder.shared.messaging.producer.GenericKafkaEventProducer;
-import com.bd.blooddonorfinder.shared.messaging.model.events.DataExportRequestedEvent;
+import com.bd.blooddonorfinder.modules.donation.application.service.DonationService;
+import com.bd.blooddonorfinder.modules.request.application.dto.BloodRequestScope;
+import com.bd.blooddonorfinder.modules.request.application.dto.BloodRequestViewDto;
+import com.bd.blooddonorfinder.modules.request.application.service.BloodRequestService;
+import com.bd.blooddonorfinder.modules.user.application.dto.DataExportDto;
+import com.bd.blooddonorfinder.payload.request.BloodRequestQuery;
+import com.bd.blooddonorfinder.payload.response.PageResponse;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
+/** Collects what the app stores about one person, for that person. */
 @Service
-@Slf4j
 @RequiredArgsConstructor
 public class DataExportService {
 
-    private final DataExportRequestRepository exportRequestRepository;
-    private final UserRepository userRepository;
-    private final GenericKafkaEventProducer eventProducer;
+    private static final int REQUEST_PAGE_SIZE = 50;
+    /** A donor gives a few times a year, so this is more than a lifetime. */
+    private static final int MAX_DONATIONS = 100;
 
-    @Transactional
-    public DataExportRequestDto requestDataExport(UUID userId, String ipAddress) {
-        // Check if there's already a pending request
-        long pendingCount = exportRequestRepository.countPendingByUserId(userId);
-        if (pendingCount > 0) {
-            throw new RuntimeException("You already have a pending data export request");
-        }
+    private final UserService userService;
+    private final BloodRequestService bloodRequestService;
+    private final DonationService donationService;
+    private final BlockService blockService;
 
-        User user = userRepository.findById(userId)
-                .orElseThrow(() -> new RuntimeException("User not found"));
-
-        DataExportRequest request = new DataExportRequest();
-        request.setUser(user);
-        request.setRequestIp(ipAddress);
-
-        DataExportRequest saved = exportRequestRepository.save(request);
-
-        log.info("Data export requested by user {}", userId);
-
-        // Publish data export requested event (triggers async job)
-        try {
-            DataExportRequestedEvent event = DataExportRequestedEvent.of(
-                    userId,
-                    saved.getId(),
-                    ipAddress
-            );
-            eventProducer.publishEvent(event);
-        } catch (Exception e) {
-            log.error("Failed to publish DataExportRequestedEvent for userId: {}", userId, e);
-        }
-
-        return toDto(saved);
+    public DataExportDto export(UUID userId) {
+        return new DataExportDto(
+                Instant.now(),
+                userService.getProfile(userId),
+                findAllRequests(userId),
+                donationService.myHistory(userId, null, MAX_DONATIONS),
+                blockService.getBlockedUsers(userId));
     }
 
-    @Transactional(readOnly = true)
-    public List<DataExportRequestDto> getUserExportRequests(UUID userId) {
-        return exportRequestRepository.findByUserIdOrderByRequestedAtDesc(userId)
-                .stream()
-                .map(this::toDto)
-                .collect(Collectors.toList());
-    }
-
-    private DataExportRequestDto toDto(DataExportRequest request) {
-        return new DataExportRequestDto(
-                request.getId(),
-                request.getStatus().name(),
-                request.getRequestedAt(),
-                request.getCompletedAt(),
-                request.getExpiresAt(),
-                request.getDownloadUrl(),
-                request.getFileSizeBytes(),
-                request.getErrorMessage()
-        );
+    private List<BloodRequestViewDto> findAllRequests(UUID userId) {
+        BloodRequestQuery mine = new BloodRequestQuery(BloodRequestScope.MINE, null, null, null);
+        List<BloodRequestViewDto> requests = new ArrayList<>();
+        PageResponse<BloodRequestViewDto> page;
+        int number = 0;
+        do {
+            page = bloodRequestService.listRequests(userId, mine, number++, REQUEST_PAGE_SIZE);
+            requests.addAll(page.data());
+        } while (page.hasNext());
+        return List.copyOf(requests);
     }
 }

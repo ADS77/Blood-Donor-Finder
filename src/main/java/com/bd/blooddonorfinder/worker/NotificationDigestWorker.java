@@ -18,6 +18,7 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -130,8 +131,9 @@ public class NotificationDigestWorker {
     }
 
     private String renderLine(Notification notification) {
-        Object senderName = notification.getPayload().get("senderName");
-        Object preview = notification.getPayload().get("preview");
+        Map<String, Object> payload = notification.getPayload();
+        Object senderName = payload.get("senderName");
+        Object preview = payload.get("preview");
         return switch (notification.getType()) {
             case OTP -> "You received a verification code.";
             case DONOR_ALERT -> "Blood donor alert in your area.";
@@ -146,10 +148,30 @@ public class NotificationDigestWorker {
             case DONATION_COMPLETED -> "Your donor marked the blood donation as complete — please confirm it in the app.";
             case DONATION_APPROVED -> "Donation confirmed! Your donation count and rating have been updated.";
             case DONATION_DISPUTED -> "The requester reported an issue with the donation completion — please resolve it in the app.";
-            case URGENT_REQUEST_ALERT -> "URGENT: " + (notification.getPayload().get("bloodGroup") != null
-                    ? notification.getPayload().get("bloodGroup") + " blood needed" : "blood needed")
+            case URGENT_REQUEST_ALERT -> "URGENT: " + (payload.get("bloodGroup") != null
+                    ? payload.get("bloodGroup") + " blood needed" : "blood needed")
                     + " near you — open the app to respond.";
             case DOCUMENT_VERIFIED -> "Your medical document was verified — you are now a confirmed donor.";
+            case INVITATION_RECEIVED -> str(payload, "requesterName", "Someone") + " invited you to donate "
+                    + str(payload, "bloodGroup", "blood") + " — open the app to respond.";
+            case INVITATION_DECLINED -> str(payload, "donorName", "A donor") + " declined your invitation.";
+            case INVITATION_EXPIRED -> "Your invitation to " + str(payload, "donorName", "a donor") + " expired.";
+            case DONOR_QUESTION -> str(payload, "donorName", "A donor") + " asked you a question about your request.";
+            case QUESTION_ANSWERED -> str(payload, "requesterName", "The requester") + " answered your question.";
+            case DONATION_SCHEDULED -> "Donation scheduled for " + str(payload, "scheduledTime", "soon")
+                    + " — check the app for details.";
+            case DONATION_REMINDER -> "Reminder: Your donation is scheduled for tomorrow!";
+            case REQUEST_EXPIRED -> "Your blood request expired without being fulfilled.";
+            case REQUEST_CLOSED -> "A blood request you accepted "
+                    + ("EXPIRED".equals(payload.get("reason")) ? "expired" : "was cancelled")
+                    + " — you no longer need to donate.";
+            case DONOR_WITHDREW -> str(payload, "donorName", "A donor") + " withdrew from your request.";
+            case DISPUTE_RESOLVED -> "The dispute for your donation has been resolved.";
         };
+    }
+
+    private String str(Map<String, Object> payload, String key, String fallback) {
+        Object value = payload.get(key);
+        return value != null && !String.valueOf(value).isBlank() ? String.valueOf(value) : fallback;
     }
 }

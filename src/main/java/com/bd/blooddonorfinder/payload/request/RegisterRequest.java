@@ -1,6 +1,5 @@
 package com.bd.blooddonorfinder.payload.request;
 
-import com.bd.blooddonorfinder.shared.domain.GeoLocation;
 import com.bd.blooddonorfinder.shared.domain.BloodGroup;
 import com.bd.blooddonorfinder.validator.annotations.ValidPassword;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -43,8 +42,12 @@ public class RegisterRequest implements Serializable {
     private BloodGroup bloodGroup;
 
     @Valid
-    @Nullable()
+    @NotNull(message = "Location is required")
     @JsonProperty("geo_location")
-    private GeoLocation geoLocation;
+    private LocationInput geoLocation;
+
+    /** False for people who only want to request blood. Donors by default. */
+    @JsonProperty("is_available")
+    private Boolean isAvailable;
 
 }

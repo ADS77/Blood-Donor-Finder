@@ -8,6 +8,7 @@ import com.bd.blooddonorfinder.modules.auth.domain.model.OtpPurpose;
 import com.bd.blooddonorfinder.modules.auth.domain.repository.OtpCodeRepository;
 import com.bd.blooddonorfinder.modules.auth.application.service.auth.PiiService;
 import com.bd.blooddonorfinder.modules.auth.application.service.otp.OtpFailureTracker;
+import com.bd.blooddonorfinder.shared.ratelimit.RateLimiter;
 import com.bd.blooddonorfinder.shared.utils.HashUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,8 +39,9 @@ public class OtpService {
 
     private static final Logger log = LoggerFactory.getLogger(OtpService.class);
 
-    private static final int OTP_TTL_SECONDS = 180;
+    public static final int OTP_TTL_SECONDS = 180;
     private static final int MAX_OTP_REQUESTS_PER_HOUR = 10;
+    private static final Duration OTP_REQUEST_WINDOW = Duration.ofHours(1);
     private static final int OTP_MAX_FAILED_ATTEMPTS = 5;
     private static final long LOCKOUT_MINUTES = 15L;
     private static final String PREFIX_OTP_RATE_LIMIT = "otp:rl:";
@@ -64,6 +66,7 @@ public class OtpService {
     private final RedisTemplate<String, Object>redisTemplate;
     private final PiiService piiService;
     private final OtpFailureTracker otpFailureTracker;
+    private final RateLimiter rateLimiter;
 
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -82,11 +85,13 @@ public class OtpService {
     public OtpService(OtpCodeRepository otpCodeRepository,
                       RedisTemplate<String, Object> redisTemplate,
                       PiiService piiService,
-                      OtpFailureTracker otpFailureTracker) {
+                      OtpFailureTracker otpFailureTracker,
+                      RateLimiter rateLimiter) {
         this.otpCodeRepository = otpCodeRepository;
         this.redisTemplate = redisTemplate;
         this.piiService = piiService;
         this.otpFailureTracker = otpFailureTracker;
+        this.rateLimiter = rateLimiter;
     }
 
     /**
@@ -200,11 +205,7 @@ public class OtpService {
 
     private void enforceRateLimit(String rlKey) {
         String key = PREFIX_OTP_RATE_LIMIT+ HashUtils.sha256Hex(rlKey);
-        Long count = redisTemplate.opsForValue().increment(key);
-        if(count != null && count == 1L){
-            redisTemplate.expire(key, 1, TimeUnit.HOURS);
-        }
-        if(count != null && count > MAX_OTP_REQUESTS_PER_HOUR){
+        if (!rateLimiter.tryAcquire(key, MAX_OTP_REQUESTS_PER_HOUR, OTP_REQUEST_WINDOW)) {
             throw  new AuthException(ErrorCode.RATE_LIMITED, "Too many OTP request, try again later!");
         }
     }

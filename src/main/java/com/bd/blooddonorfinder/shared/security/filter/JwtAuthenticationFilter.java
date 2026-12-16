@@ -37,6 +37,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
+    /** The only auth endpoints that need to know who is calling. */
+    private static final String SESSIONS_PATH = "/api/auth/sessions";
+
     private final JwtTokenProvider jwtTokenProvider;
     private final TokenStorageService tokenStorageService;
     private final ObjectMapper objectMapper;
@@ -116,7 +119,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
         // getServletPath() excludes the configured context path, unlike getRequestURI().
-        return request.getServletPath().startsWith("/api/auth/");
+        String path = request.getServletPath();
+        return path.startsWith("/api/auth/") && !path.startsWith(SESSIONS_PATH);
     }
 
     private void sendJsonError(HttpServletResponse response, int status, String code, String message) throws IOException {

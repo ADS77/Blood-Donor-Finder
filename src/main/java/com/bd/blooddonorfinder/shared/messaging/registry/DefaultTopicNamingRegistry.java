@@ -14,11 +14,6 @@ public class DefaultTopicNamingRegistry implements TopicNamingStrategy {
     }
 
     @Override
-    public String retry(String baseTopic) {
-        return "%s.retry.%s".formatted(baseTopic, VERSION);
-    }
-
-    @Override
     public String dlq(String baseTopic) {
         return "%s.dlq.%s".formatted(baseTopic, VERSION);
     }

@@ -85,6 +85,17 @@ public class MailUtils {
                 safeHtml(organizationName, "Team Sondhan"));
     }
 
+    public static String buildHtmlBodyForExistingAccount(String recipientName, String organizationName) {
+        return """
+                <p>Hello %s,</p>
+                <p>Someone just tried to create a %s account with your email address or phone number.
+                You already have an account, so nothing was changed.</p>
+                <p>If it was you, open the app and sign in. You can choose a new password there
+                if you forgot the old one.</p>
+                <p>If it was not you, you can ignore this email.</p>
+                """.formatted(safeHtml(recipientName, "there"), safeHtml(organizationName, "Sondhan"));
+    }
+
     public static String buildHtmlBodyForPingMsg(String recipientName, String geoLocation, String phoneNumber, String organizationName) {
             return String.format("""
             <p>Dear %s,</p>

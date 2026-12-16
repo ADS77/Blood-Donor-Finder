@@ -1,6 +1,7 @@
 package com.bd.blooddonorfinder.modules.chat.application.dto;
 
-import jakarta.validation.constraints.NotBlank;
+import com.bd.blooddonorfinder.modules.chat.domain.model.ReportReason;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -11,8 +12,8 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class ChatReportRequest {
     @NotNull(message = "Reason is required")
-    private String reason;
+    private ReportReason reason;
 
-    @NotBlank(message = "Description is required")
+    @Size(max = 1000)
     private String description;
 }

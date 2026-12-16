@@ -71,7 +71,4 @@ public class NearbyDonorSearchRequest implements Serializable {
     @Min(value = 1, message = "length must be at least 1")
     @Max(value = 100, message = "length can't exceed 100")
     private Integer length;
-
-    /** Cursor from previous response to fetch the next page */
-    private Object[] searchAfter;
 }

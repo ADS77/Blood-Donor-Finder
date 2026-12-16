@@ -1,9 +1,7 @@
 package com.bd.blooddonorfinder.shared.messaging.model.events;
 
-import com.bd.blooddonorfinder.shared.messaging.interfaces.IndexAbleEvent;
 import com.bd.blooddonorfinder.shared.messaging.model.BaseEvent;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
-import com.bd.blooddonorfinder.shared.utils.constants.ElasticIndexes;
 import com.bd.blooddonorfinder.shared.messaging.model.topic.KafkaTopics;
 import lombok.*;
 
@@ -14,7 +12,7 @@ import java.util.UUID;
 @Getter
 @Setter
 @ToString(callSuper = true)
-public class UserRegisteredEvent extends BaseEvent implements IndexAbleEvent {
+public class UserRegisteredEvent extends BaseEvent {
     private UUID userId;
     private String username;
     private String emailTokenId;
@@ -29,6 +27,7 @@ public class UserRegisteredEvent extends BaseEvent implements IndexAbleEvent {
     private BigDecimal longitude;
     private String zipcode;
     private Boolean isVerified;
+    private Boolean isAvailable;
     private String imgUrl;
     private LocalDateTime lastDonationDate;
     private Long totalDonations;
@@ -44,12 +43,13 @@ public class UserRegisteredEvent extends BaseEvent implements IndexAbleEvent {
     public static UserRegisteredEvent from(User user) {
         UserRegisteredEvent event = new UserRegisteredEvent();
         event.setUserId(user.getId());
-        event.setUsername(user.getFirstName() + " "+ user.getLastName());
+        event.setUsername(user.publicName());
         event.setEmailTokenId(user.getEmailToken().getId().toString());
         event.setPhoneTokenId(user.getPhoneToken().getId().toString());
         //event.setRole(user.getRole().name()!= null ? user.getRole().name() : "reg_user");
         event.setBloodGroup(user.getBloodGroup().name());
         event.setIsVerified(user.getIsVerified());
+        event.setIsAvailable(user.getIsAvailable() != null ? user.getIsAvailable() : true);
         event.setImgUrl(user.getImageUrl());
         event.setLastDonationDate(user.getLastDonationDate());
         event.setTotalDonations(user.getTotalDonations() == null ? 0L : user.getTotalDonations());
@@ -79,12 +79,6 @@ public class UserRegisteredEvent extends BaseEvent implements IndexAbleEvent {
         event.setAggregateId(String.valueOf(user.getId()));
         event.setVersion(user.getVersion());
         return event;
-    }
-
-
-    @Override
-    public String getIndexName() {
-        return ElasticIndexes.REGISTERED_DONORS_INDEX;
     }
 
 }

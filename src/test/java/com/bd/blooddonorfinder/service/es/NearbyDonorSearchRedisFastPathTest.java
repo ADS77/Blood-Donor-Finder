@@ -9,6 +9,7 @@ import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.documents.Regis
 import com.bd.blooddonorfinder.modules.geosearch.domain.repository.es.RegisteredDonorDocumentRepository;
 import com.bd.blooddonorfinder.modules.geosearch.domain.repository.es.UserElasticSearchCustomRepository;
 import com.bd.blooddonorfinder.modules.geosearch.domain.repository.es.UserElasticSearchRepository;
+import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
 import com.bd.blooddonorfinder.payload.request.NearbyDonorSearchRequest;
 import com.bd.blooddonorfinder.payload.response.NearbyDonorSearchResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +23,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -44,14 +47,19 @@ class NearbyDonorSearchRedisFastPathTest {
     private DonorGeoRedisService donorGeoRedisService;
     @Mock
     private RegisteredDonorDocumentRepository registeredDonorDocumentRepository;
+    @Mock
+    private UserRepository userRepository;
 
     private UserElasticSearchServiceImpl service;
+
+    private final Executor testExecutor = Executors.newSingleThreadExecutor();
 
     @BeforeEach
     void setUp() {
         service = new UserElasticSearchServiceImpl(
                 userElasticSearchRepository, userElasticSearchCustomRepository,
-                donorGeoRedisService, registeredDonorDocumentRepository);
+                donorGeoRedisService, registeredDonorDocumentRepository, userRepository,
+                testExecutor);
         ReflectionTestUtils.setField(service, "defaultMaxLocationAgeDays", 90L);
     }
 
@@ -158,21 +166,6 @@ class NearbyDonorSearchRedisFastPathTest {
         NearbyDonorSearchResponse response = service.searchNearbyDonors(request(23.8, 90.4));
 
         assertEquals(0, response.getTotalHits());
-    }
-
-    @Test
-    void fastPathSkippedWhenCursorPaginationRequested() {
-        when(donorGeoRedisService.isEnabled()).thenReturn(true);
-        stubEsEmpty();
-
-        NearbyDonorSearchRequest request = request(23.8, 90.4);
-        request.setSearchAfter(new Object[]{"10.5", "cursor"});
-
-        service.searchNearbyDonors(request);
-
-        verify(userElasticSearchCustomRepository, org.mockito.Mockito.atLeastOnce())
-                .queryForPage(any(GeoDonorSearchParams.class));
-        verify(donorGeoRedisService, never()).searchNearest(anyDouble(), anyDouble(), anyDouble());
     }
 
     @Test

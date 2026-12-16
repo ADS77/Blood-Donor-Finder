@@ -5,7 +5,7 @@ import com.bd.blooddonorfinder.payload.response.GeoResponse;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.payload.request.DonorSearchRequest;
 import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
-import com.bd.blooddonorfinder.shared.utils.DonorUtils;
+import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.shared.utils.GeoUtils;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
@@ -30,6 +30,7 @@ public class DonorSearchServiceImpl implements DonorSearchService{
     private final UserRepository userRepository;
     private final GeoLocationService geoLocationService;
     private final Executor geoFetchExecutor;
+    private final DonationGap donationGap;
 
     /** Freshness window — donors with older coordinates are excluded from nearby/notify flows. */
     @Value("${app.search.max-location-age-days:90}")
@@ -37,11 +38,13 @@ public class DonorSearchServiceImpl implements DonorSearchService{
 
     public DonorSearchServiceImpl(UserRepository userRepository,
                                   GeoLocationService geoLocationService,
-                                  @Qualifier("geoFetchExecutor") Executor geoFetchExecutor) {
+                                  @Qualifier("geoFetchExecutor") Executor geoFetchExecutor,
+                                  DonationGap donationGap) {
         this.userRepository = userRepository;
 
         this.geoLocationService = geoLocationService;
         this.geoFetchExecutor = geoFetchExecutor;
+        this.donationGap = donationGap;
     }
 
     @Override
@@ -49,7 +52,9 @@ public class DonorSearchServiceImpl implements DonorSearchService{
         log.info("Searching donors nearby :{}", searchRequest.getGeoLocation().getCity());
         List<User> allDonors = userRepository.findNearByAndBloodGroupAndGeoLocationCity(
                 searchRequest.getBloodGroup(),
-                searchRequest.getGeoLocation().getCity());
+                searchRequest.getGeoLocation().getCity()).stream()
+                .filter(User::canBeFound)
+                .toList();
         log.info("Found {} nearby donors in {}", allDonors.size(), searchRequest.getGeoLocation().getCity());
 
         if(searchRequest.getGeoLocation().getLatitude() == null || searchRequest.getGeoLocation().getLongitude() == null){
@@ -136,7 +141,7 @@ public class DonorSearchServiceImpl implements DonorSearchService{
     @Override
     public List<User> findNearByEligibleDonors(DonorSearchRequest searchRequest) {
         List<User> nearByDonors = findNearByDonors(searchRequest);
-        List<User> eligibleDonors = DonorUtils.filterEligibleDonors(nearByDonors);
+        List<User> eligibleDonors = donationGap.keepEligible(nearByDonors);
         return eligibleDonors;
     }
 

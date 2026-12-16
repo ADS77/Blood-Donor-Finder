@@ -2,6 +2,7 @@ package com.bd.blooddonorfinder.modules.donation.application.service;
 
 import com.bd.blooddonorfinder.shared.exception.AuthException;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
+import com.bd.blooddonorfinder.modules.request.application.service.RequestDeadlinePolicy;
 import com.bd.blooddonorfinder.modules.request.domain.model.BloodRequest;
 import com.bd.blooddonorfinder.modules.donation.domain.model.donation.DonationRecord;
 import com.bd.blooddonorfinder.modules.notification.domain.model.NotificationType;
@@ -13,7 +14,11 @@ import com.bd.blooddonorfinder.modules.donation.application.dto.DonationComplete
 import com.bd.blooddonorfinder.modules.donation.application.dto.DonationDisputeRequest;
 import com.bd.blooddonorfinder.modules.donation.application.dto.DonationDto;
 import com.bd.blooddonorfinder.payload.response.DonorStatsDto;
+import com.bd.blooddonorfinder.modules.request.domain.model.DonorAcceptance;
 import com.bd.blooddonorfinder.modules.request.domain.repository.BloodRequestRepository;
+import com.bd.blooddonorfinder.modules.request.domain.repository.DonorAcceptanceRepository;
+import com.bd.blooddonorfinder.modules.request.domain.repository.es.BloodRequestSearchRepository;
+import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.modules.donation.domain.repository.DonationRecordRepository;
 import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -27,13 +32,18 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Race-safety: every state transition is a conditional UPDATE (only wins from
- * the exact source state), the same pattern as the atomic accept. A concurrent
- * double-approve loses the transition and gets a clean error — the unique
- * constraint on donation_record.blood_request_id is the second net.
+ * A request may need several donors, but one completion is reviewed at a time:
+ * {@code acceptedDonor} and the completion fields on the request describe it.
+ * Approving settles that donor's unit and reopens the request for the next one
+ * until every unit is donated.
+ *
+ * Race-safety: these transitions change the request, the acceptance and the
+ * donation record together, so they lock the request row first. The unique
+ * constraint on donation_record (request, donor) is the second net.
  */
 @Service
 @Slf4j
@@ -43,23 +53,32 @@ public class DonationServiceImpl implements DonationService {
     private static final long FUTURE_TOLERANCE_SECONDS = 300;
 
     private final BloodRequestRepository bloodRequestRepository;
+    private final DonorAcceptanceRepository donorAcceptanceRepository;
     private final DonationRecordRepository donationRecordRepository;
+    private final BloodRequestSearchRepository bloodRequestSearchRepository;
     private final UserRepository userRepository;
     private final ChatService chatService;
     private final NotificationService notificationService;
+    private final RequestDeadlinePolicy deadlinePolicy;
     private final long futureToleranceSeconds;
 
     public DonationServiceImpl(BloodRequestRepository bloodRequestRepository,
+                               DonorAcceptanceRepository donorAcceptanceRepository,
                                DonationRecordRepository donationRecordRepository,
+                               BloodRequestSearchRepository bloodRequestSearchRepository,
                                UserRepository userRepository,
                                ChatService chatService,
                                NotificationService notificationService,
+                               RequestDeadlinePolicy deadlinePolicy,
                                @Value("${app.donation.future-tolerance-seconds:300}") long futureToleranceSeconds) {
         this.bloodRequestRepository = bloodRequestRepository;
+        this.donorAcceptanceRepository = donorAcceptanceRepository;
         this.donationRecordRepository = donationRecordRepository;
+        this.bloodRequestSearchRepository = bloodRequestSearchRepository;
         this.userRepository = userRepository;
         this.chatService = chatService;
         this.notificationService = notificationService;
+        this.deadlinePolicy = deadlinePolicy;
         this.futureToleranceSeconds = futureToleranceSeconds;
     }
 
@@ -68,7 +87,17 @@ public class DonationServiceImpl implements DonationService {
     @Override
     @Transactional
     public DonationDto markComplete(UUID donorId, UUID requestId, DonationCompleteRequest body) {
-        BloodRequest request = loadForDonor(donorId, requestId);
+        BloodRequest request = lockRequest(requestId);
+        User donor = requireDonorAwaitingCompletion(request, donorId);
+        if (request.getStatus() == RequestStatus.PENDING_APPROVAL
+                && !donorId.equals(request.getAcceptedDonor().getId())) {
+            throw new AuthException(ErrorCode.INVALID_REQUEST,
+                    "Another donor's donation is awaiting confirmation — try again once it is confirmed");
+        }
+        // PENDING too: a donor need not wait until every other unit has a donor
+        if (request.getStatus() != RequestStatus.PENDING && request.getStatus() != RequestStatus.ACCEPTED) {
+            throw wrongState(request.getStatus(), "complete");
+        }
 
         Instant donatedAt = body != null && body.getDonatedAt() != null
                 ? body.getDonatedAt() : Instant.now();
@@ -77,11 +106,8 @@ public class DonationServiceImpl implements DonationService {
         }
         String notes = body != null ? body.getNotes() : null;
 
-        // conditional transition — winner is the accepted donor acting on ACCEPTED state
-        int moved = bloodRequestRepository.markCompleteAtomically(requestId, donorId, donatedAt, notes, Instant.now());
-        if (moved == 0) {
-            throw wrongState(request.getStatus(), "complete");
-        }
+        request.claimCompletion(donor, donatedAt, notes, Instant.now());
+        bloodRequestRepository.save(request);
         log.info("Donor={} marked request={} complete (donatedAt={})", donorId, requestId, donatedAt);
 
         // post-commit: badge + feed entry for the requester
@@ -99,69 +125,35 @@ public class DonationServiceImpl implements DonationService {
     @Override
     @Transactional
     public DonationDto approve(UUID requesterId, UUID requestId, DonationApprovalRequest body) {
-        BloodRequest request = loadForRequester(requesterId, requestId);
+        BloodRequest request = requireOwnedBy(lockRequest(requestId), requesterId);
         if (request.getStatus() != RequestStatus.PENDING_APPROVAL) {
             throw wrongState(request.getStatus(), "approve");
         }
 
-        int moved = bloodRequestRepository.transitionToFulfilled(requestId, Instant.now());
-        if (moved == 0) {
-            // raced with another approval/dispute — re-read the authoritative state
-            throw wrongState(bloodRequestRepository.findById(requestId)
-                    .map(BloodRequest::getStatus).orElse(RequestStatus.CANCELLED), "approve");
-        }
-
-        Instant donatedAt = request.getDonatedAt() != null ? request.getDonatedAt() : Instant.now();
         Integer rating = body != null ? body.getRating() : null;
         String review = body != null ? body.getReview() : null;
+        Long totalDonations = request.getAcceptedDonor().getTotalDonations();
 
-        if (rating != null) {
-            userRepository.recordDonationRated(request.getAcceptedDonor().getId(),
-                    toLocalDateTime(donatedAt), rating);
-        } else {
-            userRepository.recordDonation(request.getAcceptedDonor().getId(),
-                    toLocalDateTime(donatedAt));
-        }
-
-        DonationRecord record = new DonationRecord();
-        record.setRequest(request);
-        record.setDonor(request.getAcceptedDonor());
-        record.setRequester(request.getRequester());
-        record.setBloodGroup(request.getBloodGroup());
-        record.setDonatedAt(donatedAt);
-        record.setRating(rating);
-        record.setReview(review);
-        record = donationRecordRepository.save(record);
-
-        chatService.closeChatForRequest(requestId);
-
-        log.info("Request={} donation approved by requester={} (rating={})", requestId, requesterId, rating);
-
-        Map<String, Object> payload = Map.of(
+        DonationDto donation = settleClaim(request, rating, review, Map.of(
                 "requestId", requestId.toString(),
                 "rating", rating != null ? rating : 0,
-                "totalDonations", request.getAcceptedDonor().getTotalDonations() != null
-                        ? request.getAcceptedDonor().getTotalDonations() + 1 : 1);
-        notificationService.notify(request.getAcceptedDonor().getId(),
-                NotificationType.DONATION_APPROVED, record.getId(), payload);
-
-        return toDto(requestId, request, donatedAt, rating, review);
+                "totalDonations", totalDonations != null ? totalDonations + 1 : 1L));
+        log.info("Request={} donation approved by requester={} (rating={}, status={})",
+                requestId, requesterId, rating, request.getStatus());
+        return donation;
     }
 
     @Override
     @Transactional
     public DonationDto dispute(UUID requesterId, UUID requestId, DonationDisputeRequest body) {
-        BloodRequest request = loadForRequester(requesterId, requestId);
+        BloodRequest request = requireOwnedBy(lockRequest(requestId), requesterId);
         if (request.getStatus() != RequestStatus.PENDING_APPROVAL) {
             throw wrongState(request.getStatus(), "dispute");
         }
         String reason = body.getReason();
 
-        int moved = bloodRequestRepository.transitionToDisputed(requestId, reason, Instant.now());
-        if (moved == 0) {
-            throw wrongState(bloodRequestRepository.findById(requestId)
-                    .map(BloodRequest::getStatus).orElse(RequestStatus.CANCELLED), "dispute");
-        }
+        request.disputeCompletion(reason, Instant.now());
+        bloodRequestRepository.save(request);
         log.warn("Request={} completion disputed by requester={}", requestId, requesterId);
 
         notificationService.notify(request.getAcceptedDonor().getId(),
@@ -201,11 +193,12 @@ public class DonationServiceImpl implements DonationService {
     @Override
     @Transactional
     public void autoApprove(UUID requestId) {
-        int moved = bloodRequestRepository.transitionToFulfilled(requestId, Instant.now());
-        if (moved == 0) {
+        BloodRequest request = bloodRequestRepository.findForUpdateById(requestId).orElse(null);
+        if (request == null || request.getStatus() != RequestStatus.PENDING_APPROVAL
+                || request.getAcceptedDonor() == null) {
             return; // raced or already resolved — nothing to do
         }
-        completeDonationSystemPath(requestId, Map.of(
+        settleClaim(request, null, null, Map.of(
                 "requestId", requestId.toString(),
                 "autoConfirmed", true));
     }
@@ -213,36 +206,23 @@ public class DonationServiceImpl implements DonationService {
     @Override
     @Transactional
     public DonationDto adminResolve(UUID requestId, boolean approve, String note) {
-        int moved = approve
-                ? bloodRequestRepository.adminResolveDisputedToApproved(requestId, note, Instant.now())
-                : bloodRequestRepository.adminResolveDisputedToCancelled(requestId, note, Instant.now());
-        if (moved == 0) {
-            BloodRequest current = bloodRequestRepository.findById(requestId).orElse(null);
-            if (current == null) {
-                throw new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found");
-            }
-            throw wrongState(current.getStatus(), "resolve");
+        BloodRequest request = lockRequest(requestId);
+        if (request.getStatus() != RequestStatus.DISPUTED) {
+            throw wrongState(request.getStatus(), "resolve");
         }
-        BloodRequest request = bloodRequestRepository.findWithParticipantsById(requestId).orElse(null);
-        if (request == null || request.getAcceptedDonor() == null) {
+        if (request.getAcceptedDonor() == null) {
             throw new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found");
         }
-        if (approve) {
-            completeDonationSystemPath(requestId, Map.of(
-                    "requestId", requestId.toString(),
-                    "adminResolved", true,
-                    "note", note != null ? note : ""));
-        } else {
-            notificationService.notify(request.getAcceptedDonor().getId(),
-                    NotificationType.DONATION_DISPUTED, requestId, Map.of(
-                            "requestId", requestId.toString(),
-                            "resolution", "REJECTED",
-                            "note", note != null ? note : ""));
-        }
+        request.setAdminNote(note);
+        DonationDto donation = approve
+                ? settleClaim(request, null, null, Map.of(
+                        "requestId", requestId.toString(),
+                        "adminResolved", true,
+                        "note", note != null ? note : ""))
+                : rejectClaim(request, note);
         log.info("Admin resolved dispute for request={}: {} (note={})", requestId,
                 approve ? "APPROVED" : "REJECTED", note);
-        Instant donatedAt = request.getDonatedAt() != null ? request.getDonatedAt() : Instant.now();
-        return toDto(requestId, request, donatedAt, null, null);
+        return donation;
     }
 
     @Override
@@ -283,52 +263,126 @@ public class DonationServiceImpl implements DonationService {
     }
 
     /**
-     * Shared tail of every system-side approval: donation_record, donor
-     * counters, chat close, donor notification. Caller must have already
-     * transitioned the request to FULFILLED.
+     * Shared tail of every approval: donation_record, donor counters and
+     * notification, then FULFILLED with the chat closed, or reopened when other
+     * donors still have to donate. Caller holds the row lock.
      */
-    private void completeDonationSystemPath(UUID requestId, Map<String, Object> payload) {
-        BloodRequest request = bloodRequestRepository.findWithParticipantsById(requestId).orElse(null);
-        if (request == null || request.getAcceptedDonor() == null) {
-            return;
+    private DonationDto settleClaim(BloodRequest request, Integer rating, String review,
+                                    Map<String, Object> payload) {
+        User donor = request.getAcceptedDonor();
+        if (request.getDonatedAt() == null) {
+            request.setDonatedAt(Instant.now());
         }
-        Instant donatedAt = request.getDonatedAt() != null ? request.getDonatedAt() : Instant.now();
+        Instant donatedAt = request.getDonatedAt();
 
-        userRepository.recordDonation(request.getAcceptedDonor().getId(), toLocalDateTime(donatedAt));
+        if (rating != null) {
+            userRepository.recordDonationRated(donor.getId(), toLocalDateTime(donatedAt), rating);
+        } else {
+            userRepository.recordDonation(donor.getId(), toLocalDateTime(donatedAt));
+        }
 
         DonationRecord record = new DonationRecord();
         record.setRequest(request);
-        record.setDonor(request.getAcceptedDonor());
+        record.setDonor(donor);
         record.setRequester(request.getRequester());
         record.setBloodGroup(request.getBloodGroup());
         record.setDonatedAt(donatedAt);
+        record.setRating(rating);
+        record.setReview(review);
         record = donationRecordRepository.save(record);
 
-        chatService.closeChatForRequest(requestId);
+        // Built first: settling clears the completion fields for the next donor
+        DonationDto donation = toDto(request.getId(), request, donatedAt, rating, review);
+        request.settleCompletion(Instant.now());
+        saveTransition(request);
 
-        notificationService.notify(request.getAcceptedDonor().getId(),
-                NotificationType.DONATION_APPROVED, record.getId(), payload);
+        notificationService.notify(donor.getId(), NotificationType.DONATION_APPROVED, record.getId(), payload);
+        return donation;
+    }
+
+    /**
+     * Admin rejected the claim. A request for several units only loses this
+     * donor and carries on; a request for one unit is cancelled.
+     */
+    private DonationDto rejectClaim(BloodRequest request, String note) {
+        User donor = request.getAcceptedDonor();
+        DonationDto donation = toDto(request.getId(), request, request.getDonatedAt(), null, null);
+
+        Optional<DonorAcceptance> claim = request.getAcceptances().stream()
+                .filter(a -> a.isActive() && a.getDonor().getId().equals(donor.getId()))
+                .findFirst();
+        boolean needsOtherDonors = request.getRequiredQuantity() != null && request.getRequiredQuantity() > 1;
+        if (claim.isPresent() && needsOtherDonors) {
+            claim.get().withdraw("Completion rejected by support");
+            request.releaseDonor(claim.get());
+            chatService.closeChat(request.getId(), donor.getId());
+            request.reopenForRemainingDonors();
+        } else {
+            request.setStatus(RequestStatus.CANCELLED);
+        }
+        saveTransition(request);
+
+        notificationService.notify(donor.getId(), NotificationType.DONATION_DISPUTED, request.getId(), Map.of(
+                "requestId", request.getId().toString(),
+                "resolution", "REJECTED",
+                "note", note != null ? note : ""));
+        return donation;
+    }
+
+    private void saveTransition(BloodRequest request) {
+        if (request.getStatus() == RequestStatus.PENDING) {
+            deadlinePolicy.restart(request);
+        }
+        bloodRequestRepository.save(request);
+        if (request.getStatus() == RequestStatus.FULFILLED || request.getStatus() == RequestStatus.CANCELLED) {
+            chatService.closeChatsForRequest(request.getId());
+        }
+        if (request.getStatus() == RequestStatus.PENDING) {
+            // Searchable again, because a unit still needs a donor (best-effort)
+            try {
+                bloodRequestSearchRepository.updateStatus(request.getId().toString(), RequestStatus.PENDING.name());
+            } catch (Exception e) {
+                log.warn("Failed to update ES status for reopened request {}: {}", request.getId(), e.getMessage());
+            }
+        }
     }
 
     // ── helpers ─────────────────────────────────────────────────────────
 
-    private BloodRequest loadForDonor(UUID donorId, UUID requestId) {
-        BloodRequest request = bloodRequestRepository.findWithParticipantsById(requestId)
+    private BloodRequest lockRequest(UUID requestId) {
+        return bloodRequestRepository.findForUpdateById(requestId)
                 .orElseThrow(() -> new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found"));
-        UUID acceptedDonorId = request.getAcceptedDonor() != null ? request.getAcceptedDonor().getId() : null;
-        if (!donorId.equals(acceptedDonorId)) {
-            // silent 404 — never reveal another donor's claim
-            log.warn("User={} attempted to complete request={} they did not accept", donorId, requestId);
-            throw new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found");
+    }
+
+    /** The caller as a donor who accepted this request and has not donated yet. */
+    private User requireDonorAwaitingCompletion(BloodRequest request, UUID donorId) {
+        UUID requestId = request.getId();
+        Optional<DonorAcceptance> acceptance =
+                donorAcceptanceRepository.findByRequestIdAndDonorId(requestId, donorId);
+        if (acceptance.isPresent() && acceptance.get().isActive()) {
+            return acceptance.get().getDonor();
         }
-        return request;
+        if (acceptance.isPresent() && acceptance.get().isDonated()) {
+            throw new AuthException(ErrorCode.INVALID_REQUEST, "Your donation is already confirmed");
+        }
+        // Requests accepted before V76 have no acceptance row, only acceptedDonor
+        User acceptedDonor = request.getAcceptedDonor();
+        if (acceptance.isEmpty() && acceptedDonor != null && donorId.equals(acceptedDonor.getId())) {
+            return acceptedDonor;
+        }
+        // silent 404 — never reveal another donor's claim
+        log.warn("User={} attempted to complete request={} they did not accept", donorId, requestId);
+        throw new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found");
     }
 
     private BloodRequest loadForRequester(UUID requesterId, UUID requestId) {
-        BloodRequest request = bloodRequestRepository.findWithParticipantsById(requestId)
-                .orElseThrow(() -> new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found"));
+        return requireOwnedBy(bloodRequestRepository.findWithParticipantsById(requestId)
+                .orElseThrow(() -> new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found")), requesterId);
+    }
+
+    private BloodRequest requireOwnedBy(BloodRequest request, UUID requesterId) {
         if (!requesterId.equals(request.getRequester().getId())) {
-            log.warn("User={} attempted to approve request={} they did not create", requesterId, requestId);
+            log.warn("User={} attempted to review request={} they did not create", requesterId, request.getId());
             throw new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found");
         }
         return request;

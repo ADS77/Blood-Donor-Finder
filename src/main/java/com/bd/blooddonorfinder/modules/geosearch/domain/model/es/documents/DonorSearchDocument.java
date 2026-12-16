@@ -17,6 +17,7 @@ import org.springframework.data.elasticsearch.annotations.Field;
 import org.springframework.data.elasticsearch.annotations.FieldType;
 
 import java.io.Serializable;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 @Data
@@ -103,5 +104,32 @@ DonorSearchDocument implements Serializable {
             doc.setLocation(location);
         }
         return doc;
+    }
+
+    public static DonorSearchDocument from(RegisteredDonorDocument doc) {
+        DonorSearchDocument out = new DonorSearchDocument();
+        out.setId(doc.getId());
+        out.setName(doc.getUsername());
+        out.setBloodGroup(doc.getBloodGroup());
+        out.setIsVerified(doc.getIsVerified());
+        //out.setRoles(doc.getRoles());
+        out.setGeoUpdatedAt(doc.getGeoUpdatedAt());
+        if (doc.getLastDonationDate() != null) {
+            out.setLastDonationDate(doc.getLastDonationDate().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
+        }
+        if (doc.getCreatedAt() != null) {
+            out.setCreatedAt(doc.getCreatedAt().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
+        }
+        if (doc.getUpdatedAt() != null) {
+            out.setUpdatedAt(doc.getUpdatedAt().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
+        }
+        Location location = new Location();
+        location.setLatitude(doc.getLocation().getLat());
+        location.setLongitude(doc.getLocation().getLon());
+        location.setCity(doc.getCity());
+        location.setDistrict(doc.getDistrict());
+        location.setZipcode(doc.getZipcode());
+        out.setLocation(location);
+        return out;
     }
 }
