@@ -238,6 +238,8 @@ public class DonationServiceImpl implements DonationService {
                         "adminResolved", true,
                         "note", note != null ? note : ""))
                 : rejectClaim(request, note);
+        // An approved donor hears it as DONATION_APPROVED, a rejected one in rejectClaim
+        tellAboutResolution(request, request.getRequester().getId(), "REQUESTER", approve, note);
         log.info("Admin resolved dispute for request={}: {} (note={})", requestId,
                 approve ? "APPROVED" : "REJECTED", note);
         return donation;
@@ -331,8 +333,7 @@ public class DonationServiceImpl implements DonationService {
         Optional<DonorAcceptance> claim = request.getAcceptances().stream()
                 .filter(a -> a.isActive() && a.getDonor().getId().equals(donor.getId()))
                 .findFirst();
-        boolean needsOtherDonors = request.getRequiredQuantity() != null && request.getRequiredQuantity() > 1;
-        if (claim.isPresent() && needsOtherDonors) {
+        if (claim.isPresent() && request.needsSeveralDonors()) {
             claim.get().withdraw("Completion rejected by support");
             request.releaseDonor(claim.get());
             chatService.closeChat(request.getId(), donor.getId());
@@ -342,11 +343,18 @@ public class DonationServiceImpl implements DonationService {
         }
         saveTransition(request);
 
-        notificationService.notify(donor.getId(), NotificationType.DONATION_DISPUTED, request.getId(), Map.of(
-                "requestId", request.getId().toString(),
-                "resolution", "REJECTED",
-                "note", note != null ? note : ""));
+        tellAboutResolution(request, donor.getId(), "DONOR", false, note);
         return donation;
+    }
+
+    /** @param role what the reader was in the donation */
+    private void tellAboutResolution(BloodRequest request, UUID userId, String role, boolean approved, String note) {
+        notificationService.notify(userId, NotificationType.DISPUTE_RESOLVED, request.getId(), Map.of(
+                "requestId", request.getId().toString(),
+                "role", role,
+                "resolution", approved ? "APPROVED" : "REJECTED",
+                "requestStatus", request.getStatus().name(),
+                "note", note != null ? note : ""));
     }
 
     /** Before the claim is settled, which clears when it was made. */

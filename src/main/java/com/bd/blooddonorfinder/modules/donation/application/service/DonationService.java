@@ -45,7 +45,7 @@ public interface DonationService {
      * Admin adjudication of a DISPUTED completion claim. {@code approve=true}
      * grants the donation (counters + record + chat close); {@code false}
      * removes the donor, or cancels the request if nobody else is involved.
-     * Both notify the donor.
+     * The donor and the requester hear the outcome with the note.
      */
     DonationDto adminResolve(UUID requestId, boolean approve, String note);
 

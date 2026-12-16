@@ -67,6 +67,11 @@ public class ChatReport {
         this.updatedAt = Instant.now();
     }
 
+    /** Whether an admin still has to decide. */
+    public boolean isOpen() {
+        return resolvedAt == null;
+    }
+
     public void resolve(User admin, String notes) {
         this.status = ReportStatus.RESOLVED;
         this.resolvedBy = admin;

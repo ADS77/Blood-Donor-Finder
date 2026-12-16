@@ -6,7 +6,6 @@ import java.util.Locale;
 import com.bd.blooddonorfinder.modules.trust.application.dto.CreateReportRequest;
 import com.bd.blooddonorfinder.modules.trust.application.dto.ReportDto;
 import com.bd.blooddonorfinder.modules.trust.domain.model.Report;
-import com.bd.blooddonorfinder.modules.trust.domain.model.ReportStatus;
 import com.bd.blooddonorfinder.modules.trust.domain.repository.ReportRepository;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
@@ -62,33 +61,11 @@ public class ReportService {
     }
 
     @Transactional(readOnly = true)
-    public List<ReportDto> getPendingReports() {
-        List<ReportStatus> pendingStatuses = List.of(ReportStatus.PENDING, ReportStatus.UNDER_REVIEW);
-        return reportRepository.findByStatusInOrderByPriorityDescCreatedAtAsc(pendingStatuses)
-                .stream()
-                .map(this::toDto)
-                .collect(Collectors.toList());
-    }
-
-    @Transactional(readOnly = true)
     public List<ReportDto> getUserReports(UUID userId) {
         return reportRepository.findByReporterId(userId)
                 .stream()
                 .map(this::toDto)
                 .collect(Collectors.toList());
-    }
-
-    @Transactional
-    public void resolveReport(UUID reportId, UUID adminId, String notes, String action) {
-        Report report = reportRepository.findById(reportId)
-                .orElseThrow(() -> new ResourceNotFoundException("Report not found"));
-
-        User admin = userRepository.findById(adminId)
-                .orElseThrow(() -> new ResourceNotFoundException("Admin not found"));
-
-        report.resolve(admin, notes, action);
-        reportRepository.save(report);
-        log.info("Report {} resolved by admin {} with action: {}", reportId, adminId, action);
     }
 
     private ReportDto toDto(Report report) {

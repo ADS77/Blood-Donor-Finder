@@ -97,7 +97,9 @@ final class PushMessages {
                     : name(payload, "requesterName") + " cancelled the blood request you accepted.";
             case DONOR_WITHDREW -> name(payload, "donorName")
                     + " withdrew from your request" + withdrawReason(payload) + ".";
-            case DISPUTE_RESOLVED -> "The dispute for your donation has been resolved by admin.";
+            case DISPUTE_RESOLVED -> "REJECTED".equals(payload.get("resolution"))
+                    ? "Our team could not confirm the donation. Tap to see why."
+                    : "Our team checked the donation and confirmed it.";
         };
     }
 

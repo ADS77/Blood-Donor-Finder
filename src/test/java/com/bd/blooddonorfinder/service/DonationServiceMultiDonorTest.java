@@ -291,6 +291,10 @@ class DonationServiceMultiDonorTest {
         verify(donationRecordRepository, never()).save(any());
         verify(chatService).closeChat(request.getId(), first.getId());
         verify(chatService, never()).closeChatsForRequest(any());
+        verify(notificationService).notify(first.getId(), NotificationType.DISPUTE_RESOLVED, request.getId(),
+                resolution(request, "DONOR", "REJECTED"));
+        verify(notificationService).notify(requester.getId(), NotificationType.DISPUTE_RESOLVED, request.getId(),
+                resolution(request, "REQUESTER", "REJECTED"));
     }
 
     @Test
@@ -352,6 +356,15 @@ class DonationServiceMultiDonorTest {
         assertEquals(RequestStatus.ACCEPTED, request.getStatus());
         assertEquals(second, request.getAcceptedDonor());
         assertEquals(AcceptanceStatus.DONATED, acceptance(request, first).getStatus());
+        verify(notificationService).notify(eq(requester.getId()), eq(NotificationType.DISPUTE_RESOLVED),
+                eq(request.getId()), any());
+        verify(notificationService, never()).notify(eq(first.getId()), eq(NotificationType.DISPUTE_RESOLVED),
+                any(), any());
+    }
+
+    private static Map<String, Object> resolution(BloodRequest request, String role, String resolution) {
+        return Map.of("requestId", request.getId().toString(), "role", role, "resolution", resolution,
+                "requestStatus", request.getStatus().name(), "note", "no proof");
     }
 
     private BloodRequest disputedBy(BloodRequest request) {

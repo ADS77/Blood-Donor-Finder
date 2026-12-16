@@ -170,7 +170,9 @@ public class NotificationDigestWorker {
                     + ("EXPIRED".equals(payload.get("reason")) ? "expired" : "was cancelled")
                     + " — you no longer need to donate.";
             case DONOR_WITHDREW -> str(payload, "donorName", "A donor") + " withdrew from your request.";
-            case DISPUTE_RESOLVED -> "The dispute for your donation has been resolved.";
+            case DISPUTE_RESOLVED -> "REJECTED".equals(payload.get("resolution"))
+                    ? "Our team could not confirm a disputed donation — open the app to see why."
+                    : "Our team checked a disputed donation and confirmed it.";
         };
     }
 

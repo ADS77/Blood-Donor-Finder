@@ -275,6 +275,10 @@ public class BloodRequest implements Serializable {
         reopenForRemainingDonors();
     }
 
+    public boolean needsSeveralDonors() {
+        return requiredQuantity != null && requiredQuantity > 1;
+    }
+
     /** Clears the reviewed completion so the next donor can submit theirs. */
     public void reopenForRemainingDonors() {
         donatedAt = null;

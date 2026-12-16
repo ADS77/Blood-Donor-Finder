@@ -110,6 +110,14 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
                                              @Param("urgency") RequestUrgency urgency,
                                              Pageable pageable);
 
+    /** Donations the requester disputes, longest waiting first. */
+    @Query("""
+           SELECT b FROM BloodRequest b JOIN FETCH b.requester JOIN FETCH b.acceptedDonor
+           WHERE b.status = com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus.DISPUTED
+           ORDER BY b.disputedAt
+           """)
+    List<BloodRequest> findDisputed(Pageable pageable);
+
     /** In-flight requests (PENDING/ACCEPTED/PENDING_APPROVAL/DISPUTED) for one requester. */
     long countByRequester_IdAndStatusIn(UUID requesterId, Collection<RequestStatus> statuses);
 

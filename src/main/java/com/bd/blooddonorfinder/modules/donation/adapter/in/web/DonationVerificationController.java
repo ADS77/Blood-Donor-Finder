@@ -89,17 +89,6 @@ public class DonationVerificationController {
         return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, thread));
     }
 
-    @PostMapping("/admin/disputes/{id}/resolve")
-    @PreAuthorize("@authz.hasAnyRole(authentication, '" + AppPermissions.ROLE_SYSTEM_ADMIN + "')")
-    @Operation(summary = "Resolve dispute", description = "Admin resolution of dispute (admin only)")
-    public ResponseEntity<RestApiResponse<DonationDto>> resolveDispute(
-            @PathVariable UUID id,
-            @RequestParam boolean approve,
-            @RequestParam(required = false) String note) {
-        DonationDto result = donationService.adminResolve(id, approve, note);
-        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, result));
-    }
-
     private boolean isAdmin(Authentication authentication) {
         return authorizer.hasAnyRole(authentication, AppPermissions.ROLE_SYSTEM_ADMIN);
     }

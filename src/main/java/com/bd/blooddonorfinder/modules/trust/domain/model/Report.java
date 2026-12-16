@@ -75,6 +75,11 @@ public class Report {
         this.updatedAt = Instant.now();
     }
 
+    /** Whether an admin still has to decide. */
+    public boolean isOpen() {
+        return reviewedAt == null;
+    }
+
     public void markUnderReview() {
         this.status = ReportStatus.UNDER_REVIEW;
     }
