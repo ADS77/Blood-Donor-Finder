@@ -1,5 +1,10 @@
 package com.bd.blooddonorfinder.persistence;
 
+import com.bd.blooddonorfinder.modules.donation.domain.model.donation.DonationRecord;
+import com.bd.blooddonorfinder.modules.donation.domain.model.donation.DonationRating;
+import com.bd.blooddonorfinder.modules.donation.domain.repository.DonationRatingRepository;
+import org.springframework.data.domain.PageRequest;
+import java.time.Instant;
 import com.bd.blooddonorfinder.modules.request.domain.model.DonorAcceptance;
 import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
 import com.bd.blooddonorfinder.modules.donation.domain.repository.DonationRecordRepository;
@@ -79,6 +84,8 @@ class AccountPersistenceTest {
     @Autowired
     private DonorCommitments commitments;
     @Autowired
+    private DonationRatingRepository ratings;
+    @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired
     private EntityManager entityManager;
@@ -124,7 +131,7 @@ class AccountPersistenceTest {
         LocalDateTime older = LocalDateTime.of(2026, 1, 1, 9, 0);
 
         users.recordDonation(user.getId(), recent);
-        users.recordDonationRated(user.getId(), older, 5);
+        users.recordDonation(user.getId(), older);
         users.advanceLastDonation(user.getId(), older);
 
         assertEquals(recent, users.findLastDonationDate(user.getId()));
@@ -154,6 +161,39 @@ class AccountPersistenceTest {
         entityManager.flush();
         assertEquals(expected, commitments.isBusy(donor.getId()));
         assertEquals(expected, commitments.findBusyDonorIds().contains(donor.getId()));
+    }
+
+    @Test
+    void rating_staysHiddenUntilItIsDue() {
+        User donor = persistedUser(null);
+        DonationRecord donation = new DonationRecord();
+        donation.setRequest(openRequest());
+        donation.setDonor(donor);
+        donation.setRequester(user);
+        donation.setBloodGroup(BloodGroup.A_POSITIVE);
+        donation.setDonatedAt(Instant.now());
+        entityManager.persist(donation);
+        ratings.saveAndFlush(DonationRating.byRequester(donation, 4, "Thank you"));
+
+        assertEquals(Set.of(donation.getId()), ratings.findRatedDonationIds(user.getId(), List.of(donation.getId())));
+        assertTrue(ratings.findRatedDonationIds(donor.getId(), List.of(donation.getId())).isEmpty());
+        assertEquals(List.of(donation.getId()), dueBy(LocalDateTime.now().plusDays(1)));
+        assertTrue(dueBy(LocalDateTime.now().minusDays(1)).isEmpty());
+
+        users.addDonorRating(donor.getId(), 4);
+        users.addDonorRating(donor.getId(), 5);
+        entityManager.clear();
+        User rated = users.findById(donor.getId()).orElseThrow();
+        assertEquals(4.5, rated.getRating());
+        assertEquals(2L, rated.getRatingCount());
+
+        ratings.findByDonationId(donation.getId()).forEach(rating -> rating.reveal(Instant.now()));
+        entityManager.flush();
+        assertTrue(dueBy(LocalDateTime.now().plusDays(1)).isEmpty());
+    }
+
+    private List<UUID> dueBy(LocalDateTime moment) {
+        return ratings.findDonationIdsDueForReveal(moment, PageRequest.of(0, 10));
     }
 
     @Test

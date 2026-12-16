@@ -17,8 +17,9 @@ import java.util.UUID;
  * </pre>
  * With several donors, approval returns the request to ACCEPTED (or PENDING if a
  * donor is missing) until every unit is donated; only then is it FULFILLED.
- * Approval writes an immutable donation_record and bumps the donor's
- * donation count and rating in the same transaction.
+ * Approval writes a donation_record and bumps the donor's
+ * donation count in the same transaction; ratings follow later, see
+ * {@link DonationRatingService}.
  */
 public interface DonationService {
 

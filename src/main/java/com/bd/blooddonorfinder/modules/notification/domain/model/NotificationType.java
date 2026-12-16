@@ -16,10 +16,12 @@ public enum NotificationType {
     LOCATION_RECONFIRMATION,
     /** Donor marked the donation complete — requester should approve. */
     DONATION_COMPLETED,
-    /** Requester approved — donor's count and rating were updated. */
+    /** Requester approved — donor's count was updated, they can rate the requester. */
     DONATION_APPROVED,
     /** Requester disputed the completion claim — donor should resolve it. */
     DONATION_DISPUTED,
+    /** A rating about this person may be seen now. */
+    RATING_RECEIVED,
     /** Broadcast to nearby donors when an urgent request goes unanswered. */
     URGENT_REQUEST_ALERT,
     /** Admin approved or rejected a document, see the "decision" in the payload. */

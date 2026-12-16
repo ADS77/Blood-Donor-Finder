@@ -146,8 +146,9 @@ public class NotificationDigestWorker {
                     + (senderName != null ? " (" + senderName + ")" : "") + ". You can start a chat from the request.";
             case LOCATION_RECONFIRMATION -> "Please confirm your current location so patients nearby can find you.";
             case DONATION_COMPLETED -> "Your donor marked the blood donation as complete — please confirm it in the app.";
-            case DONATION_APPROVED -> "Donation confirmed! Your donation count and rating have been updated.";
+            case DONATION_APPROVED -> "Donation confirmed! You can now rate the requester in the app.";
             case DONATION_DISPUTED -> "The requester reported an issue with the donation completion — please resolve it in the app.";
+            case RATING_RECEIVED -> "You received a rating for a donation: " + str(payload, "stars", "–") + " of 5 stars.";
             case URGENT_REQUEST_ALERT -> "URGENT: " + (payload.get("bloodGroup") != null
                     ? payload.get("bloodGroup") + " blood needed" : "blood needed")
                     + " near you — open the app to respond.";

@@ -1,5 +1,9 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.notification.domain.model.NotificationType;
+import com.bd.blooddonorfinder.modules.donation.application.dto.DonationApprovalRequest;
+import com.bd.blooddonorfinder.modules.donation.application.service.DonationRatingService;
+import java.util.Map;
 import com.bd.blooddonorfinder.modules.donation.application.service.LastDonationSync;
 import com.bd.blooddonorfinder.modules.chat.application.service.ChatService;
 import com.bd.blooddonorfinder.modules.donation.application.dto.DonationDisputeRequest;
@@ -35,6 +39,8 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -67,6 +73,8 @@ class DonationServiceMultiDonorTest {
     private NotificationService notificationService;
     @Mock
     private LastDonationSync lastDonationSync;
+    @Mock
+    private DonationRatingService donationRatingService;
 
     private DonationServiceImpl service;
     private final User requester = user("Requester");
@@ -78,7 +86,7 @@ class DonationServiceMultiDonorTest {
         service = new DonationServiceImpl(bloodRequestRepository, donorAcceptanceRepository,
                 donationRecordRepository, bloodRequestSearchRepository, userRepository,
                 chatService, notificationService, new RequestDeadlinePolicy(72, 24, 6, 30),
-                lastDonationSync, 300);
+                lastDonationSync, donationRatingService, 300);
         lenient().when(donationRecordRepository.save(any(DonationRecord.class))).thenAnswer(invocation -> {
             DonationRecord record = invocation.getArgument(0);
             record.setId(UUID.randomUUID());
@@ -155,6 +163,26 @@ class DonationServiceMultiDonorTest {
         verify(donationRecordRepository, times(2)).save(records.capture());
         assertEquals(second, records.getAllValues().get(0).getDonor());
         assertEquals(first, records.getAllValues().get(1).getDonor());
+    }
+
+    @Test
+    void approve_doesNotGiveTheRatingAway() {
+        BloodRequest request = acceptedRequest(1, first);
+        service.markComplete(first.getId(), request.getId(), null);
+        DonationApprovalRequest body = new DonationApprovalRequest();
+        body.setRating(2);
+        body.setReview("Came late");
+
+        service.approve(requester.getId(), request.getId(), body);
+
+        ArgumentCaptor<DonationRecord> record = ArgumentCaptor.forClass(DonationRecord.class);
+        verify(donationRecordRepository).save(record.capture());
+        assertNull(record.getValue().getRating());
+        assertNull(record.getValue().getReview());
+        verify(donationRatingService).rateWhileConfirming(record.getValue(), 2, "Came late");
+        ArgumentCaptor<Map<String, Object>> payload = ArgumentCaptor.captor();
+        verify(notificationService).notify(eq(first.getId()), eq(NotificationType.DONATION_APPROVED), any(), payload.capture());
+        assertFalse(payload.getValue().containsKey("rating"));
     }
 
     @Test

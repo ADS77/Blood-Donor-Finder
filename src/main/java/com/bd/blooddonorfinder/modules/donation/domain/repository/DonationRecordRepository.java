@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.modules.donation.domain.repository;
 
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 import java.util.Optional;
 import com.bd.blooddonorfinder.modules.donation.domain.model.donation.DonationRecord;
 import org.springframework.data.domain.Pageable;
@@ -14,6 +16,11 @@ import java.util.UUID;
 
 @Repository
 public interface DonationRecordRepository extends JpaRepository<DonationRecord, UUID> {
+
+    /** Locks the donation, so that its two ratings are saved one after the other. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT d FROM DonationRecord d WHERE d.id = :id")
+    Optional<DonationRecord> findForUpdateById(@Param("id") UUID id);
 
     @Query("SELECT MAX(d.donatedAt) FROM DonationRecord d WHERE d.donor.id = :donorId")
     Optional<Instant> findLatestDonatedAt(@Param("donorId") UUID donorId);

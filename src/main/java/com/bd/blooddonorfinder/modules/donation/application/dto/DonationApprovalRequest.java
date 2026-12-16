@@ -11,7 +11,7 @@ import java.io.Serializable;
 @Data
 public class DonationApprovalRequest implements Serializable {
 
-    /** Optional 1–5 rating for the donor (feeds the donor's average). */
+    /** Optional 1–5 rating for the donor, hidden until they rated too or the time to rate is over. */
     @Min(value = 1, message = "rating must be between 1 and 5")
     @Max(value = 5, message = "rating must be between 1 and 5")
     private Integer rating;

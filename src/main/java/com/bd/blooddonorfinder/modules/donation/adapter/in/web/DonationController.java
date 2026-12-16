@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.modules.donation.adapter.in.web;
 
+import com.bd.blooddonorfinder.modules.donation.application.service.DonationRatingService;
+import com.bd.blooddonorfinder.modules.donation.application.dto.DonationRatingRequest;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
 import com.bd.blooddonorfinder.modules.donation.application.dto.DonationApprovalRequest;
 import com.bd.blooddonorfinder.modules.donation.application.dto.DonationCompleteRequest;
@@ -35,8 +37,9 @@ import java.util.UUID;
  * donation itself is tracked here:
  * <pre>
  *   donor:  POST /{requestId}/complete   → PENDING_APPROVAL
- *   user:   POST /{requestId}/approve    → FULFILLED (count + rating update)
+ *   user:   POST /{requestId}/approve    → FULFILLED (count update)
  *   user:   POST /{requestId}/dispute    → DISPUTED
+ *   both:   POST /{donationId}/rating    → rate the other one
  * </pre>
  */
 @RestController
@@ -45,9 +48,11 @@ import java.util.UUID;
 public class DonationController {
 
     private final DonationService donationService;
+    private final DonationRatingService donationRatingService;
 
-    public DonationController(DonationService donationService) {
+    public DonationController(DonationService donationService, DonationRatingService donationRatingService) {
         this.donationService = donationService;
+        this.donationRatingService = donationRatingService;
     }
 
     /** Donor (the accepted one) reports the donation as done. */
@@ -87,6 +92,17 @@ public class DonationController {
         return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK,
                 "Completion claim disputed",
                 donationService.dispute(callerId, requestId, body)));
+    }
+
+    /** Donor or requester rates the other one; takes the donation's id from the history. */
+    @PreAuthorize("@authz.isAuthenticated(authentication)")
+    @PostMapping("/{donationId}/rating")
+    public ResponseEntity<RestApiResponse<String>> rate(
+            @PathVariable UUID donationId,
+            @Valid @RequestBody DonationRatingRequest body,
+            Authentication authentication) {
+        donationRatingService.rate(requireCaller(authentication), donationId, body);
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, "rated", (String) null));
     }
 
     /** Lifetime stats for any donor (count, average rating). */

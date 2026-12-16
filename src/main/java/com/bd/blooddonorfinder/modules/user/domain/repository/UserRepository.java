@@ -149,27 +149,20 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findUserWithRolesAndPermissionsById(UUID usedId);
 
     /**
-     * Records an approved donation: count++, freshness stamp, and (when rated)
-     * the running-average rating. JPQL evaluates SET expressions against the
-     * pre-update row, so the average math below is exact and race-safe.
+     * Adds a rating to the donor's running average. JPQL evaluates SET
+     * expressions against the row before the update, so the average is exact.
      */
     @Transactional
     @Modifying
     @Query("""
            UPDATE User u
-              SET u.totalDonations = u.totalDonations + 1,
-                  u.lastDonationDate = CASE
-                      WHEN u.lastDonationDate IS NULL OR u.lastDonationDate < :donatedAt THEN :donatedAt
-                      ELSE u.lastDonationDate END,
-                  u.ratingCount = u.ratingCount + 1,
-                  u.rating = (u.rating * u.ratingCount + :rating) / (u.ratingCount + 1)
+              SET u.rating = (u.rating * u.ratingCount + :stars) / (u.ratingCount + 1),
+                  u.ratingCount = u.ratingCount + 1
             WHERE u.id = :donorId
            """)
-    int recordDonationRated(@Param("donorId") UUID donorId,
-                            @Param("donatedAt") LocalDateTime donatedAt,
-                            @Param("rating") int rating);
+    int addDonorRating(@Param("donorId") UUID donorId, @Param("stars") int stars);
 
-    /** Same, when the requester approved without leaving a rating. */
+    /** Counts a confirmed donation. The last donation only moves forward. */
     @Transactional
     @Modifying
     @Query("""

@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.donation.application.service;
 
+import java.util.Set;
 import com.bd.blooddonorfinder.shared.exception.AuthException;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
 import com.bd.blooddonorfinder.modules.request.application.service.RequestDeadlinePolicy;
@@ -61,6 +62,7 @@ public class DonationServiceImpl implements DonationService {
     private final NotificationService notificationService;
     private final RequestDeadlinePolicy deadlinePolicy;
     private final LastDonationSync lastDonationSync;
+    private final DonationRatingService donationRatingService;
     private final long futureToleranceSeconds;
 
     public DonationServiceImpl(BloodRequestRepository bloodRequestRepository,
@@ -72,6 +74,7 @@ public class DonationServiceImpl implements DonationService {
                                NotificationService notificationService,
                                RequestDeadlinePolicy deadlinePolicy,
                                LastDonationSync lastDonationSync,
+                               DonationRatingService donationRatingService,
                                @Value("${app.donation.future-tolerance-seconds:300}") long futureToleranceSeconds) {
         this.bloodRequestRepository = bloodRequestRepository;
         this.donorAcceptanceRepository = donorAcceptanceRepository;
@@ -82,6 +85,7 @@ public class DonationServiceImpl implements DonationService {
         this.notificationService = notificationService;
         this.deadlinePolicy = deadlinePolicy;
         this.lastDonationSync = lastDonationSync;
+        this.donationRatingService = donationRatingService;
         this.futureToleranceSeconds = futureToleranceSeconds;
     }
 
@@ -139,7 +143,6 @@ public class DonationServiceImpl implements DonationService {
 
         DonationDto donation = settleClaim(request, rating, review, Map.of(
                 "requestId", requestId.toString(),
-                "rating", rating != null ? rating : 0,
                 "totalDonations", totalDonations != null ? totalDonations + 1 : 1L));
         log.info("Request={} donation approved by requester={} (rating={}, status={})",
                 requestId, requesterId, rating, request.getStatus());
@@ -188,7 +191,8 @@ public class DonationServiceImpl implements DonationService {
                 ? donationRecordRepository.findDonorHistory(donorId, page)
                 : donationRecordRepository.findDonorHistoryBefore(
                         donorId, Instant.ofEpochMilli(beforeEpochMs), page);
-        return history.stream().map(this::toDto).toList();
+        Set<UUID> rateable = donationRatingService.findRateable(donorId, history);
+        return history.stream().map(donation -> toDto(donation, rateable.contains(donation.getId()))).toList();
     }
 
     // ── system: auto-approve stale claims ───────────────────────────────
@@ -278,11 +282,7 @@ public class DonationServiceImpl implements DonationService {
         }
         Instant donatedAt = request.getDonatedAt();
 
-        if (rating != null) {
-            userRepository.recordDonationRated(donor.getId(), toLocalDateTime(donatedAt), rating);
-        } else {
-            userRepository.recordDonation(donor.getId(), toLocalDateTime(donatedAt));
-        }
+        userRepository.recordDonation(donor.getId(), toLocalDateTime(donatedAt));
         lastDonationSync.donationRecorded(donor.getId());
 
         DonationRecord record = new DonationRecord();
@@ -291,9 +291,11 @@ public class DonationServiceImpl implements DonationService {
         record.setRequester(request.getRequester());
         record.setBloodGroup(request.getBloodGroup());
         record.setDonatedAt(donatedAt);
-        record.setRating(rating);
-        record.setReview(review);
+        record.setReview(rating == null ? review : null); // a review with stars stays hidden with them
         record = donationRecordRepository.save(record);
+        if (rating != null) {
+            donationRatingService.rateWhileConfirming(record, rating, review);
+        }
 
         // Built first: settling clears the completion fields for the next donor
         DonationDto donation = toDto(request.getId(), request, donatedAt, rating, review);
@@ -408,10 +410,11 @@ public class DonationServiceImpl implements DonationService {
                 request.getBloodGroup().name(),
                 donatedAt != null ? donatedAt.toEpochMilli() : 0L,
                 rating,
-                review);
+                review,
+                false);
     }
 
-    private DonationDto toDto(DonationRecord record) {
+    private DonationDto toDto(DonationRecord record, boolean canRate) {
         return new DonationDto(
                 record.getId(),
                 record.getRequest().getId(),
@@ -420,7 +423,8 @@ public class DonationServiceImpl implements DonationService {
                 record.getBloodGroup().name(),
                 record.getDonatedAt().toEpochMilli(),
                 record.getRating(),
-                record.getReview());
+                record.getReview(),
+                canRate);
     }
 
     private static LocalDateTime toLocalDateTime(Instant instant) {

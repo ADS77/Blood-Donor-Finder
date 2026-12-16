@@ -25,9 +25,10 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 /**
- * Immutable record of one completed blood donation — written exactly once,
+ * Record of one completed blood donation — written exactly once,
  * on requester approval (unique per blood request and donor). Powers the donor's
- * donation history and is the audit trail behind the counters on app_user.
+ * donation history and is the audit trail behind the counters on app_user. Only
+ * the rating is added later, see {@link DonationRating}.
  */
 @Entity
 @Table(
@@ -65,7 +66,7 @@ public class DonationRecord {
     @Column(name = "donated_at", nullable = false)
     private Instant donatedAt;
 
-    /** 1–5, from the requester's approval; null when they didn't rate. */
+    /** The requester's 1–5 stars, once the donor may see them; null until then. */
     @Column
     private Integer rating;
 

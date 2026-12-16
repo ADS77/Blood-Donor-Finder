@@ -37,6 +37,7 @@ final class PushMessages {
             case DONATION_COMPLETED -> "Donation marked complete — please confirm";
             case DONATION_APPROVED -> "Donation confirmed! 🎉";
             case DONATION_DISPUTED -> "Donation completion disputed";
+            case RATING_RECEIVED -> "You received a rating";
             case URGENT_REQUEST_ALERT -> urgentTitle(payload);
             case DOCUMENT_VERIFIED -> isRejected(payload) ? "Your document was not accepted" : "Your document was approved ✅";
             case INVITATION_RECEIVED -> "You're invited to donate blood 🩸";
@@ -65,8 +66,10 @@ final class PushMessages {
                     + " is on the way — you can start a chat when you're ready.";
             case LOCATION_RECONFIRMATION -> "Confirm your position so nearby patients can find you.";
             case DONATION_COMPLETED -> "Please approve the donation so the donor gets credit.";
-            case DONATION_APPROVED -> "Your donation count and rating have been updated.";
+            case DONATION_APPROVED -> "Thank you! You can now rate the requester.";
             case DONATION_DISPUTED -> "The requester reported an issue — please resolve it in the app.";
+            case RATING_RECEIVED -> ("DONOR".equals(payload.get("role")) ? "The requester" : "The donor")
+                    + " gave you " + str(payload, "stars", "some") + " of 5 stars.";
             case URGENT_REQUEST_ALERT -> bloodGroup(payload, "Blood")
                     + ("ROUTINE".equals(payload.get("urgency")) ? " needed" : " urgently needed")
                     + (payload.get("distanceKm") != null ? " ~" + payload.get("distanceKm") + " km away" : "");
