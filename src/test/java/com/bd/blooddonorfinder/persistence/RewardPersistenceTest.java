@@ -1,5 +1,13 @@
 package com.bd.blooddonorfinder.persistence;
 
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import com.bd.blooddonorfinder.modules.user.application.service.UserService;
+import com.bd.blooddonorfinder.modules.donation.application.dto.RepeatedPairDto;
+import com.bd.blooddonorfinder.modules.donation.application.service.RepeatedPairService;
+import com.bd.blooddonorfinder.modules.reward.application.service.RewardCorrectionService;
+import com.bd.blooddonorfinder.modules.reward.application.dto.RewardLedgerEntryDto;
+import com.bd.blooddonorfinder.modules.reward.application.dto.RewardCorrection;
+import java.util.EnumSet;
 import java.util.Map;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.modules.donation.domain.model.donation.DonationConfirmation;
@@ -46,6 +54,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import static org.mockito.Mockito.when;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -54,7 +63,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @DataJpaTest
 @Import({RewardEngine.class, RewardEvents.class, RewardQueryService.class, RewardRuleService.class,
         DonationFactsReader.class, DonationRewards.class, RatingRewards.class, RequestRewards.class,
-        AccountRewards.class, DonationGap.class, UserDataEraser.class})
+        AccountRewards.class, DonationGap.class, UserDataEraser.class, RewardCorrectionService.class,
+        RepeatedPairService.class})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @TestPropertySource(properties = {
         "spring.datasource.url=${TEST_DB_URL}",
@@ -74,6 +84,12 @@ class RewardPersistenceTest {
     @Autowired
     private RewardRuleService rules;
     @Autowired
+    private RewardCorrectionService corrections;
+    @Autowired
+    private RepeatedPairService repeatedPairs;
+    @MockitoBean
+    private UserService userService;
+    @Autowired
     private UserDataEraser eraser;
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -88,11 +104,12 @@ class RewardPersistenceTest {
         donor = persistedUser();
         donor.setDocumentVerified(true);
         requester = persistedUser();
+        when(userService.findById(donor.getId())).thenReturn(donor);
     }
 
     @Test
     void everyCode_hasARule() {
-        assertEquals(Set.of(RewardCode.values()).stream().map(Enum::name).collect(Collectors.toSet()),
+        assertEquals(EnumSet.complementOf(EnumSet.of(RewardCode.ADMIN_CORRECTION, RewardCode.REVERSED)).stream().map(Enum::name).collect(Collectors.toSet()),
                 rules.list().stream().map(rule -> rule.code()).collect(Collectors.toSet()));
     }
 
@@ -164,6 +181,47 @@ class RewardPersistenceTest {
 
         assertEquals(0, rewards.summary(donor.getId()).points());
         assertTrue(rewards.completeHistory(donor.getId()).isEmpty());
+    }
+
+    @Test
+    void corrections_areAddedOnceAndCanBeReversedOnce() {
+        events.record(RewardEventType.BLOOD_REPORT_APPROVED, donor.getId());
+        processAll();
+        UUID adminId = UUID.randomUUID();
+        RewardCorrection correction = new RewardCorrection(UUID.randomUUID(), -50, "Entered twice");
+
+        corrections.correct(adminId, donor.getId(), correction);
+        assertEquals(100, corrections.correct(adminId, donor.getId(), correction).points());
+        assertEquals("Entered twice", rewards.completeHistory(donor.getId()).get(0).note());
+
+        UUID correctionEntry = rewards.completeHistory(donor.getId()).get(0).id();
+        corrections.reverse(adminId, correctionEntry, "It was right after all");
+        assertEquals(150, corrections.reverse(adminId, correctionEntry, "Again").points());
+
+        List<RewardLedgerEntryDto> ledger = corrections.history(donor.getId(), 0, 10).data();
+        assertEquals(List.of("REVERSED", "ADMIN_CORRECTION", "BLOOD_REPORT_APPROVED"),
+                ledger.stream().map(RewardLedgerEntryDto::code).toList());
+        assertEquals(List.of(false, true, false), ledger.stream().map(RewardLedgerEntryDto::reversed).toList());
+        assertEquals(List.of(false, false, true), ledger.stream().map(RewardLedgerEntryDto::reversible).toList());
+    }
+
+    @Test
+    void repeatedPairs_listsTheSameTwoPeopleWithinAYear() {
+        donation(requester, Instant.now().minus(Duration.ofDays(200)), DonationConfirmation.REQUESTER,
+                Duration.ofDays(2), null);
+        donation(requester, Instant.now(), DonationConfirmation.REQUESTER, Duration.ofDays(2), null);
+        User other = persistedUser();
+        donation(other, Instant.now(), DonationConfirmation.REQUESTER, Duration.ofDays(2), null);
+        donation(other, Instant.now().minus(Duration.ofDays(400)), DonationConfirmation.REQUESTER,
+                Duration.ofDays(2), null);
+
+        List<RepeatedPairDto> found = repeatedPairs.list().stream()
+                .filter(pair -> pair.donorId().equals(donor.getId())).toList();
+
+        assertEquals(1, found.size());
+        assertEquals(requester.getId(), found.get(0).requesterId());
+        assertEquals("Test User", found.get(0).requesterName());
+        assertEquals(2, found.get(0).donations());
     }
 
     private void reward(DonationRecord donation) {

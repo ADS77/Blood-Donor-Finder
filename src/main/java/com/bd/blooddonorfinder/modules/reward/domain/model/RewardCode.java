@@ -26,7 +26,11 @@ public enum RewardCode {
     // Once per person
     FIRST_DONATION(false),
     BLOOD_REPORT_APPROVED(false),
-    PROFILE_COMPLETED(false);
+    PROFILE_COMPLETED(false),
+    // By an admin; these have no rule
+    ADMIN_CORRECTION(false),
+    /** Takes back another entry, which is the source. */
+    REVERSED(false);
 
     /** Whether the rule only counts within a number of minutes. */
     private final boolean timed;

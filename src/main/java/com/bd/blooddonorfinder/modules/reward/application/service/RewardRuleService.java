@@ -37,7 +37,7 @@ public class RewardRuleService {
         RewardRule current = ruleRepository.findCurrent().stream()
                 .filter(rule -> rule.getCode() == code)
                 .findFirst()
-                .orElseThrow(() -> new IllegalStateException("No rule for " + code));
+                .orElseThrow(() -> invalid("There is no rule for " + code));
         if (current.getVersion() != update.version()) {
             throw invalid("Someone changed this rule in the meantime. Please load it again.");
         }

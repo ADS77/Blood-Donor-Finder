@@ -182,7 +182,7 @@ public class DocumentServiceImpl implements DocumentService {
         int pageSize = size != null && size > 0 ? Math.min(size, MAX_PAGE_SIZE) : 50;
         return documentRepository.findVerificationQueue(PageRequest.of(0, pageSize))
                 .stream().map(d -> new DocumentReviewDto(
-                        d.getId(), d.getDocType().name(), d.getOwner().getId(),
+                        d.getId(), d.getDocType().name(), d.getOwner().getId(), d.getOwner().fullName(),
                         d.getOriginalFilename(), d.getContentType(), d.getSizeBytes(),
                         toEpochMillis(d.getCreatedAt()), d.getVerificationStatus().name(),
                         d.getOwner().getBloodGroup() != null ? d.getOwner().getBloodGroup().name() : null))

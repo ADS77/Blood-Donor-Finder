@@ -28,6 +28,21 @@ public interface DonationRecordRepository extends JpaRepository<DonationRecord, 
     @Query("SELECT MAX(d.donatedAt) FROM DonationRecord d WHERE d.donor.id = :donorId")
     Optional<Instant> findLatestDonatedAt(@Param("donorId") UUID donorId);
 
+    /** Donors with more than one donation for the same requester, latest first. */
+    @Query("""
+           SELECT new com.bd.blooddonorfinder.modules.donation.domain.repository.RepeatedPair(
+                  donor.id, CONCAT(donor.firstName, ' ', donor.lastName),
+                  requester.id, CONCAT(requester.firstName, ' ', requester.lastName),
+                  COUNT(d), MAX(d.donatedAt))
+           FROM DonationRecord d JOIN d.donor donor JOIN d.requester requester
+           WHERE d.donatedAt >= :since
+           GROUP BY donor.id, donor.firstName, donor.lastName,
+                    requester.id, requester.firstName, requester.lastName
+           HAVING COUNT(d) > 1
+           ORDER BY MAX(d.donatedAt) DESC
+           """)
+    List<RepeatedPair> findRepeatedPairs(@Param("since") Instant since, Pageable pageable);
+
     /** Donor's donation history, newest first (keyset via donatedAt cursor). */
     // Two variants instead of a nullable cursor parameter; see
     // DocumentRepository.findActiveFeed for the reason.

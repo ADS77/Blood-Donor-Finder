@@ -62,6 +62,11 @@ class RewardRuleServiceTest {
         assertRefused(RewardCode.DONATION_CONFIRMED, new RewardRuleUpdate(90, 10, true, 1));
     }
 
+    @Test
+    void update_refusesACodeWithoutARule() {
+        assertRefused(RewardCode.ADMIN_CORRECTION, new RewardRuleUpdate(5, null, true, 1));
+    }
+
     private void assertRefused(RewardCode code, RewardRuleUpdate update) {
         assertThrows(AuthException.class, () -> service.update(adminId, code, update));
         verify(ruleRepository, never()).save(any());

@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.modules.reward.domain.repository;
 
+import com.bd.blooddonorfinder.modules.reward.domain.model.RewardCode;
+import java.util.Set;
 import com.bd.blooddonorfinder.modules.reward.domain.model.RewardEntry;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -24,6 +26,16 @@ public interface RewardEntryRepository extends JpaRepository<RewardEntry, UUID> 
     int addOnce(@Param("userId") UUID userId, @Param("code") String code, @Param("sourceId") UUID sourceId,
                 @Param("points") int points, @Param("ruleVersion") int ruleVersion);
 
+    /** @return 0 when this correction was already saved */
+    @Modifying
+    @Query(value = """
+           INSERT INTO reward_entry (user_id, code, source_id, points, rule_version, created_at, note, created_by)
+           VALUES (:userId, :code, :sourceId, :points, 0, clock_timestamp(), :note, :adminId)
+           ON CONFLICT (user_id, code, source_id) DO NOTHING
+           """, nativeQuery = true)
+    int addCorrectionOnce(@Param("userId") UUID userId, @Param("code") String code, @Param("sourceId") UUID sourceId,
+                          @Param("points") int points, @Param("note") String note, @Param("adminId") UUID adminId);
+
     /** Keeps the total next to the ledger, so a profile does not have to add up every entry. */
     @Modifying
     @Query(value = """
@@ -37,6 +49,9 @@ public interface RewardEntryRepository extends JpaRepository<RewardEntry, UUID> 
     Optional<Long> findPoints(@Param("userId") UUID userId);
 
     Page<RewardEntry> findByUserIdOrderByCreatedAtDescIdDesc(UUID userId, Pageable pageable);
+
+    @Query("SELECT e.sourceId FROM RewardEntry e WHERE e.userId = :userId AND e.code = :code")
+    Set<UUID> findSourceIds(@Param("userId") UUID userId, @Param("code") RewardCode code);
 
     List<RewardEntry> findByUserIdOrderByCreatedAtDescIdDesc(UUID userId);
 }

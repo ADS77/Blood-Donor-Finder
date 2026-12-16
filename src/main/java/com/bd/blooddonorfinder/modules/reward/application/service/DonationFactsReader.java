@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.reward.application.service;
 
+import com.bd.blooddonorfinder.modules.donation.application.service.RepeatedPairService;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.modules.donation.domain.model.donation.DonationConfirmation;
 import com.bd.blooddonorfinder.modules.donation.domain.model.donation.DonationRecord;
@@ -27,8 +28,6 @@ import java.util.stream.Stream;
 @Component
 @RequiredArgsConstructor
 public class DonationFactsReader {
-
-    private static final Duration REPEATED_PAIR_PERIOD = Duration.ofDays(365);
 
     private final DonationRecordRepository donationRepository;
     private final DonorAcceptanceRepository acceptanceRepository;
@@ -63,7 +62,7 @@ public class DonationFactsReader {
     private static boolean isRepeatedPair(DonationRecord other, DonationRecord donation) {
         return other.getRequester().getId().equals(donation.getRequester().getId())
                 && Duration.between(other.getDonatedAt(), donation.getDonatedAt()).abs()
-                        .compareTo(REPEATED_PAIR_PERIOD) < 0;
+                        .compareTo(RepeatedPairService.PERIOD) < 0;
     }
 
     private Duration timeToAccept(BloodRequest request, UUID donorId) {
