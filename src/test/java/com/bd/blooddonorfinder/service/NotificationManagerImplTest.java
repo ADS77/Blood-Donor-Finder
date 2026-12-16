@@ -78,6 +78,7 @@ class NotificationManagerImplTest {
         verify(emailOutboxPublisher).enqueue(
                 captor.capture(), eq(NotificationType.DONOR_ALERT), eq(donor.getId()));
         assertEquals(List.of("jane@example.com"), captor.getValue().getMailTo());
+        assertTrue(captor.getValue().getBody().contains("<strong>Savar, Dhaka</strong>"));
     }
 
     @Test
@@ -118,7 +119,8 @@ class NotificationManagerImplTest {
     private DonorSearchRequest donorSearchRequest() {
         DonorSearchRequest request = new DonorSearchRequest();
         GeoLocation location = new GeoLocation();
-        location.setCity("Dhaka");
+        location.setCity("Savar");
+        location.setDistrict("Dhaka");
         request.setGeoLocation(location);
         request.setReceiverPhone("+8801700000000");
         return request;

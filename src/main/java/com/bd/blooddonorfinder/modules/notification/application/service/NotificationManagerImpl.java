@@ -1,5 +1,9 @@
 package com.bd.blooddonorfinder.modules.notification.application.service;
 
+import java.util.stream.Stream;
+import java.util.stream.Collectors;
+import org.springframework.util.StringUtils;
+import com.bd.blooddonorfinder.shared.domain.GeoLocation;
 import com.bd.blooddonorfinder.shared.messaging.outbox.EmailOutboxPublisher;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.modules.notification.domain.model.NotificationType;
@@ -69,9 +73,7 @@ public class NotificationManagerImpl implements NotificationManager {
             return;
         }
 
-        String location = donorSearchRequest.getGeoLocation() != null
-                ? donorSearchRequest.getGeoLocation().toString()
-                : "our center";
+        String location = describe(donorSearchRequest.getGeoLocation());
 
         for (User donor : eligibleDonors) {
             String email;
@@ -154,5 +156,18 @@ public class NotificationManagerImpl implements NotificationManager {
         log.debug("Queued daily digest for userId={}, items={}, eventId={}",
                 recipient.getId(), items.size(), eventId);
         return true;
+    }
+
+    /** "Savar, Dhaka"; null when nothing is known, which the email template words itself. */
+    private static String describe(GeoLocation place) {
+        if (place == null) {
+            return null;
+        }
+        String town = Stream.of(place.getCity(), place.getDistrict())
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .distinct()
+                .collect(Collectors.joining(", "));
+        return town.isEmpty() ? null : town;
     }
 }
