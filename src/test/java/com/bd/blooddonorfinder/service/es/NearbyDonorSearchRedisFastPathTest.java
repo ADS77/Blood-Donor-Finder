@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service.es;
 
+import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
 import java.util.Set;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.modules.geosearch.application.service.es.UserElasticSearchServiceImpl;
@@ -51,6 +52,8 @@ class NearbyDonorSearchRedisFastPathTest {
     private RegisteredDonorDocumentRepository registeredDonorDocumentRepository;
     @Mock
     private UserRepository userRepository;
+    @Mock
+    private DonorCommitments donorCommitments;
 
     private UserElasticSearchServiceImpl service;
 
@@ -61,7 +64,7 @@ class NearbyDonorSearchRedisFastPathTest {
         service = new UserElasticSearchServiceImpl(
                 userElasticSearchRepository, userElasticSearchCustomRepository,
                 donorGeoRedisService, registeredDonorDocumentRepository, userRepository,
-                new DonationGap(90), testExecutor);
+                new DonationGap(90), donorCommitments, testExecutor);
         ReflectionTestUtils.setField(service, "defaultMaxLocationAgeDays", 90L);
     }
 
@@ -200,6 +203,21 @@ class NearbyDonorSearchRedisFastPathTest {
 
         assertEquals(List.of(rested), response.getDonors().stream().map(DonorSearchDocument::getId).toList());
         assertEquals(1, response.getTotalHits());
+    }
+
+    @Test
+    void donorWhoIsHelpingSomeoneElse_isLeftOutOfTheFastPath() {
+        String busy = UUID.randomUUID().toString();
+        String free = UUID.randomUUID().toString();
+        when(donorGeoRedisService.isEnabled()).thenReturn(true);
+        when(donorGeoRedisService.searchNearest(anyDouble(), anyDouble(), anyDouble())).thenReturn(List.of(busy, free));
+        when(registeredDonorDocumentRepository.findAllById(anyList())).thenReturn(List.of(
+                donorDoc(busy, "O+", System.currentTimeMillis()), donorDoc(free, "O+", System.currentTimeMillis())));
+        when(donorCommitments.findBusyDonorIds()).thenReturn(Set.of(UUID.fromString(busy)));
+
+        NearbyDonorSearchResponse response = service.searchNearbyDonors(request(23.8, 90.4));
+
+        assertEquals(List.of(free), response.getDonors().stream().map(DonorSearchDocument::getId).toList());
     }
 
     @Test

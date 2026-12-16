@@ -1,5 +1,8 @@
 package com.bd.blooddonorfinder.modules.request.domain.repository;
 
+import com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus;
+import java.util.Set;
+import java.util.Collection;
 import com.bd.blooddonorfinder.modules.request.domain.model.AcceptanceStatus;
 import com.bd.blooddonorfinder.modules.request.domain.model.DonorAcceptance;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -62,4 +65,20 @@ public interface DonorAcceptanceRepository extends JpaRepository<DonorAcceptance
      * Get active acceptances for a donor.
      */
     List<DonorAcceptance> findByDonorIdAndStatusOrderByAcceptedAtDesc(UUID donorId, AcceptanceStatus status);
+
+    /** A closed request leaves its acceptances ACTIVE, so its status counts as well. */
+    @Query("""
+           SELECT da.donor.id FROM DonorAcceptance da
+           WHERE da.status = com.bd.blooddonorfinder.modules.request.domain.model.AcceptanceStatus.ACTIVE
+             AND da.request.status NOT IN :closed
+           """)
+    Set<UUID> findCommittedDonorIds(@Param("closed") Collection<RequestStatus> closed);
+
+    @Query("""
+           SELECT COUNT(da) > 0 FROM DonorAcceptance da
+           WHERE da.donor.id = :donorId
+             AND da.status = com.bd.blooddonorfinder.modules.request.domain.model.AcceptanceStatus.ACTIVE
+             AND da.request.status NOT IN :closed
+           """)
+    boolean isCommitted(@Param("donorId") UUID donorId, @Param("closed") Collection<RequestStatus> closed);
 }

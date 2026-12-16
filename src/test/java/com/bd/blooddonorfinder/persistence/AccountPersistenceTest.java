@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.persistence;
 
+import com.bd.blooddonorfinder.modules.request.domain.model.DonorAcceptance;
+import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
 import com.bd.blooddonorfinder.modules.donation.domain.repository.DonationRecordRepository;
 import java.util.Set;
 import com.bd.blooddonorfinder.modules.auth.domain.model.PasswordResetToken;
@@ -47,7 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @EnabledIfEnvironmentVariable(named = "TEST_DB_URL", matches = "jdbc:postgresql:.+")
 @DataJpaTest
-@Import({UserDataEraser.class, UserAnonymizer.class})
+@Import({UserDataEraser.class, UserAnonymizer.class, DonorCommitments.class})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @TestPropertySource(properties = {
         "spring.datasource.url=${TEST_DB_URL}",
@@ -74,6 +76,8 @@ class AccountPersistenceTest {
     private UserRepository users;
     @Autowired
     private DonationRecordRepository donationRecords;
+    @Autowired
+    private DonorCommitments commitments;
     @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired
@@ -127,6 +131,29 @@ class AccountPersistenceTest {
         assertEquals(Set.of(user.getId()), users.findIdsDonatedSince(List.of(user.getId()), recent));
         assertTrue(users.findIdsDonatedSince(List.of(user.getId()), recent.plusSeconds(1)).isEmpty());
         assertTrue(donationRecords.findLatestDonatedAt(user.getId()).isEmpty());
+    }
+
+    @Test
+    void donor_isBusyOnlyWhileTheRequestIsOpenAndTheyHaveNotWithdrawn() {
+        User donor = persistedUser(null);
+        BloodRequest request = openRequest();
+        DonorAcceptance acceptance = DonorAcceptance.create(request, donor);
+        entityManager.persist(acceptance);
+        assertBusy(donor, true);
+
+        request.setStatus(RequestStatus.PENDING_APPROVAL);
+        assertBusy(donor, true);
+        request.setStatus(RequestStatus.CANCELLED);
+        assertBusy(donor, false);
+        request.setStatus(RequestStatus.ACCEPTED);
+        acceptance.withdraw("busy");
+        assertBusy(donor, false);
+    }
+
+    private void assertBusy(User donor, boolean expected) {
+        entityManager.flush();
+        assertEquals(expected, commitments.isBusy(donor.getId()));
+        assertEquals(expected, commitments.findBusyDonorIds().contains(donor.getId()));
     }
 
     @Test

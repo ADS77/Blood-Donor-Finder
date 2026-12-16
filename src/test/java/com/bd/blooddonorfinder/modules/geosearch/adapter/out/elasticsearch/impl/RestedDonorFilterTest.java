@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.modules.geosearch.adapter.out.elasticsearch.impl;
 
+import java.util.UUID;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
@@ -16,5 +18,15 @@ class RestedDonorFilterTest {
 
         assertEquals("Query: {\"bool\":{\"must_not\":[{\"range\":{\"lastDonationDate\":"
                 + "{\"gte\":\"2026-09-19T00:00:00\"}}}]}}", query);
+    }
+
+    @Test
+    void namesBusyDonorsById() {
+        UUID busy = UUID.randomUUID();
+
+        assertEquals("Query: {\"ids\":{\"values\":[\"" + busy + "\"]}}",
+                UserElasticSearchCustomRepositoryImpl.buildDonorsQuery(Set.of(busy)).toString());
+        assertEquals("Query: {\"ids\":{\"values\":[]}}",
+                UserElasticSearchCustomRepositoryImpl.buildDonorsQuery(Set.of()).toString());
     }
 }

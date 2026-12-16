@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service.es;
 
+import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.modules.geosearch.application.service.es.UserElasticSearchServiceImpl;
 import com.bd.blooddonorfinder.modules.geosearch.application.service.geo.DonorGeoRedisService;
@@ -39,6 +40,8 @@ class DonorReindexTest {
     @Mock
     private UserElasticSearchRepository userElasticSearchRepository;
     @Mock
+    private DonorCommitments donorCommitments;
+    @Mock
     private UserElasticSearchCustomRepository userElasticSearchCustomRepository;
     @Mock
     private DonorGeoRedisService donorGeoRedisService;
@@ -57,7 +60,7 @@ class DonorReindexTest {
         when(userRepository.findAll(any(Pageable.class))).thenReturn(new PageImpl<>(List.of(donor)));
         UserElasticSearchServiceImpl service = new UserElasticSearchServiceImpl(
                 userElasticSearchRepository, userElasticSearchCustomRepository, donorGeoRedisService,
-                registeredDonorDocumentRepository, userRepository, new DonationGap(90), Runnable::run);
+                registeredDonorDocumentRepository, userRepository, new DonationGap(90), donorCommitments, Runnable::run);
 
         assertEquals(1, service.reindexAllDonors());
 
@@ -77,7 +80,7 @@ class DonorReindexTest {
         when(userRepository.findAll(any(Pageable.class))).thenReturn(new PageImpl<>(List.of(hidden)));
         UserElasticSearchServiceImpl service = new UserElasticSearchServiceImpl(
                 userElasticSearchRepository, userElasticSearchCustomRepository, donorGeoRedisService,
-                registeredDonorDocumentRepository, userRepository, new DonationGap(90), Runnable::run);
+                registeredDonorDocumentRepository, userRepository, new DonationGap(90), donorCommitments, Runnable::run);
 
         assertEquals(0, service.reindexAllDonors());
 

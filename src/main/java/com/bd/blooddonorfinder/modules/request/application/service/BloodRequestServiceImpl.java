@@ -59,6 +59,7 @@ public class BloodRequestServiceImpl implements BloodRequestService {
     private final RequestDeadlinePolicy deadlinePolicy;
     private final BlockService blockService;
     private final DonationGap donationGap;
+    private final DonorCommitments donorCommitments;
 
     /**
      * Amplification guard: every PENDING request feeds the escalation ladder
@@ -78,7 +79,8 @@ public class BloodRequestServiceImpl implements BloodRequestService {
                                    BloodRequestSearchRepository bloodRequestSearchRepository,
                                    RequestDeadlinePolicy deadlinePolicy,
                                    BlockService blockService,
-                                   DonationGap donationGap) {
+                                   DonationGap donationGap,
+                                   DonorCommitments donorCommitments) {
         this.bloodRequestRepository = bloodRequestRepository;
         this.donorAcceptanceRepository = donorAcceptanceRepository;
         this.invitationRepository = invitationRepository;
@@ -90,6 +92,7 @@ public class BloodRequestServiceImpl implements BloodRequestService {
         this.deadlinePolicy = deadlinePolicy;
         this.blockService = blockService;
         this.donationGap = donationGap;
+        this.donorCommitments = donorCommitments;
     }
 
     @Override
@@ -283,17 +286,18 @@ public class BloodRequestServiceImpl implements BloodRequestService {
     @Override
     @Transactional
     public RestApiResponse<BloodRequestViewDto> acceptRequest(UUID requestId, UUID donorId) {
-        User donor = userRepository.findById(donorId)
+        // Locked: cancel, expiry and other donors' accepts wait for each other
+        BloodRequest request = bloodRequestRepository.findForUpdateById(requestId)
+                .orElseThrow(() -> new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found"));
+        // Locked after the request, like a settled donation does, so that two
+        // accepts by one donor cannot both find them free
+        User donor = userRepository.findByIdForUpdate(donorId)
                 .orElseThrow(() -> new UserNotFoundException("User not found"));
         if (!Boolean.TRUE.equals(donor.getIsVerified())) {
             throw new AuthException(ErrorCode.USER_NOT_VERIFIED,
                     "Only verified donors can accept requests");
         }
         donationGap.requirePassedFor(donor);
-
-        // Locked: cancel, expiry and other donors' accepts wait for each other
-        BloodRequest request = bloodRequestRepository.findForUpdateById(requestId)
-                .orElseThrow(() -> new AuthException(ErrorCode.REQUEST_NOT_FOUND, "Request not found"));
         if (request.getRequester().getId().equals(donorId)) {
             throw new AuthException(ErrorCode.INVALID_REQUEST, "You cannot accept your own request");
         }
@@ -319,6 +323,7 @@ public class BloodRequestServiceImpl implements BloodRequestService {
             throw new AuthException(ErrorCode.INVALID_REQUEST,
                     "You have already donated to or withdrawn from this request");
         }
+        donorCommitments.requireFree(donorId);
 
         // Check if request still needs more donors
         if (!request.needsMoreDonors()) {

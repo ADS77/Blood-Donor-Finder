@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.modules.user.application.service.BlockService;
 import com.bd.blooddonorfinder.modules.chat.application.service.ChatService;
@@ -78,6 +79,8 @@ class BloodRequestQueryTest {
 
     @Mock
     private BlockService blockService;
+    @Mock
+    private DonorCommitments donorCommitments;
 
     private BloodRequestServiceImpl service;
 
@@ -85,7 +88,7 @@ class BloodRequestQueryTest {
     void setUp() {
         service = new BloodRequestServiceImpl(bloodRequestRepository, donorAcceptanceRepository, invitationRepository, scheduleRepository, userRepository, chatService, notificationService, bloodRequestSearchRepository,
                 new RequestDeadlinePolicy(72, 24, 6, 30),
-                blockService, new DonationGap(90));
+                blockService, new DonationGap(90), donorCommitments);
     }
 
     @Test

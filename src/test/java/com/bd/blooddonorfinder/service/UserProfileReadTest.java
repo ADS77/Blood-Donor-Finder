@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
 import java.time.LocalDateTime;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.modules.user.application.service.BlockService;
@@ -60,13 +61,15 @@ class UserProfileReadTest {
 
     @Mock
     private BlockService blockService;
+    @Mock
+    private DonorCommitments donorCommitments;
 
     private UserServiceImpl service;
 
     @BeforeEach
     void setUp() {
         service = new UserServiceImpl(userRepository, eventProducer, passwordEncoder,
-                piiTokenizer, roleRepository, blockService, new DonationGap(90));
+                piiTokenizer, roleRepository, blockService, new DonationGap(90), donorCommitments);
     }
 
     @Test
@@ -148,6 +151,16 @@ class UserProfileReadTest {
 
         donor.setLastDonationDate(LocalDateTime.now().minusDays(90));
         assertEquals(donor.getId(), service.getDonorDetail(donor.getId(), CALLER_ID).id());
+    }
+
+    @Test
+    void getDonorDetail_hidesADonorWhoIsHelpingSomeoneElse() {
+        User donor = activeDonor();
+        when(userRepository.findUserWithRolesAndPermissionsById(donor.getId())).thenReturn(Optional.of(donor));
+        when(donorCommitments.isBusy(donor.getId())).thenReturn(true);
+
+        assertThrows(UserNotFoundException.class, () -> service.getDonorDetail(donor.getId(), CALLER_ID));
+        assertEquals(donor.getId(), service.getDonorDetail(donor.getId(), donor.getId()).id());
     }
 
     @Test

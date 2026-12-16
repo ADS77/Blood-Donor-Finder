@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.user.application.service;
 
+import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.shared.exception.AuthException;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
@@ -45,6 +46,7 @@ public class UserServiceImpl implements UserService{
     private final RoleRepository roleRepository;
     private final BlockService blockService;
     private final DonationGap donationGap;
+    private final DonorCommitments donorCommitments;
 
     public UserServiceImpl(UserRepository userRepository,
                            GenericKafkaEventProducer eventProducer,
@@ -52,7 +54,8 @@ public class UserServiceImpl implements UserService{
                            PiiTokenizer piiTokenizer,
                            RoleRepository roleRepository,
                            BlockService blockService,
-                           DonationGap donationGap) {
+                           DonationGap donationGap,
+                           DonorCommitments donorCommitments) {
         this.userRepository = userRepository;
         this.eventProducer = eventProducer;
         this.passwordEncoder = passwordEncoder;
@@ -60,6 +63,7 @@ public class UserServiceImpl implements UserService{
         this.roleRepository = roleRepository;
         this.blockService = blockService;
         this.donationGap = donationGap;
+        this.donorCommitments = donorCommitments;
     }
 
     private final String ROLE_DEFAULT = AppPermissions.ROLE_DONOR;
@@ -90,16 +94,20 @@ public class UserServiceImpl implements UserService{
     @Transactional(readOnly = true)
     public DonorDetailDto getDonorDetail(UUID donorId, UUID callerId) {
         // Only active accounts holding the donor role are donors. Unknown,
-        // unverified, admin-only, hidden, resting and blocked accounts all read the same 404 so
+        // unverified, admin-only, hidden, resting, busy and blocked accounts all read the same 404 so
         // the endpoint cannot be used to probe account state.
         User donor = userRepository.findUserWithRolesAndPermissionsById(donorId)
                 .filter(User::isActive)
-                .filter(user -> donorId.equals(callerId) || user.canBeFound() && donationGap.hasPassedFor(user))
+                .filter(user -> donorId.equals(callerId) || canBeAsked(user))
                 .filter(user -> !blockService.isBlockedBetween(callerId, donorId))
                 .filter(user -> user.getRoles() != null && user.getRoles().stream()
                         .anyMatch(role -> AppPermissions.ROLE_DONOR.equals(role.getName())))
                 .orElseThrow(() -> new UserNotFoundException("Donor not found"));
         return DonorDetailDto.from(donor);
+    }
+
+    private boolean canBeAsked(User donor) {
+        return donor.canBeFound() && donationGap.hasPassedFor(donor) && !donorCommitments.isBusy(donor.getId());
     }
 
     private String decryptEmail(User user) {

@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.geosearch.application.service.es;
 
+import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
 import java.util.UUID;
 import java.util.Set;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
@@ -72,6 +73,7 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
     private final RegisteredDonorDocumentRepository registeredDonorDocumentRepository;
     private final UserRepository userRepository;
     private final DonationGap donationGap;
+    private final DonorCommitments donorCommitments;
     private final Executor dashboardExecutor;
 
     public UserElasticSearchServiceImpl(UserElasticSearchRepository userElasticSearchRepository,
@@ -80,6 +82,7 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
                                         RegisteredDonorDocumentRepository registeredDonorDocumentRepository,
                                         UserRepository userRepository,
                                         DonationGap donationGap,
+                                        DonorCommitments donorCommitments,
                                         @Qualifier("dashboardExecutor") Executor dashboardExecutor) {
         this.userElasticSearchRepository = userElasticSearchRepository;
         this.userElasticSearchCustomRepository = userElasticSearchCustomRepository;
@@ -87,6 +90,7 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
         this.registeredDonorDocumentRepository = registeredDonorDocumentRepository;
         this.userRepository = userRepository;
         this.donationGap = donationGap;
+        this.donorCommitments = donorCommitments;
         this.dashboardExecutor = dashboardExecutor;
     }
 
@@ -314,11 +318,15 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
                 ? Instant.now().minus(Duration.ofDays(maxLocationAgeDays)).toEpochMilli()
                 : 0L;
 
+        Set<UUID> busy = donorCommitments.findBusyDonorIds();
         List<DonorSearchDocument> donors = new ArrayList<>();
         for (String id : ids) {
             RegisteredDonorDocument doc = byId.get(id);
             if (doc == null || doc.getLocation() == null) {
                 continue; // stale member — ES document already gone
+            }
+            if (busy.contains(UUID.fromString(id))) {
+                continue;
             }
             if (bloodGroup != null && !bloodGroup.isBlank()
                     && !bloodGroup.equalsIgnoreCase(doc.getBloodGroup())) {

@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
@@ -34,6 +35,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.mockito.Mockito.doThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -73,6 +75,8 @@ class BloodRequestServiceAcceptTest {
 
     @Mock
     private BlockService blockService;
+    @Mock
+    private DonorCommitments donorCommitments;
 
     private BloodRequestServiceImpl service;
 
@@ -80,7 +84,7 @@ class BloodRequestServiceAcceptTest {
     void setUp() {
         service = new BloodRequestServiceImpl(bloodRequestRepository, donorAcceptanceRepository, invitationRepository, scheduleRepository, userRepository, chatService, notificationService, bloodRequestSearchRepository,
                 new RequestDeadlinePolicy(72, 24, 6, 30),
-                blockService, new DonationGap(90));
+                blockService, new DonationGap(90), donorCommitments);
     }
 
     @Test
@@ -88,7 +92,7 @@ class BloodRequestServiceAcceptTest {
         User requester = user("Requester");
         User donor = user("Donor");
         BloodRequest request = request(requester, RequestStatus.PENDING, 1);
-        when(userRepository.findById(donor.getId())).thenReturn(Optional.of(donor));
+        when(userRepository.findByIdForUpdate(donor.getId())).thenReturn(Optional.of(donor));
         when(bloodRequestRepository.findForUpdateById(request.getId())).thenReturn(Optional.of(request));
         when(blockService.isBlockedBetween(donor.getId(), requester.getId())).thenReturn(true);
 
@@ -105,7 +109,7 @@ class BloodRequestServiceAcceptTest {
         User donor = user("Donor");
         BloodRequest request = request(requester, RequestStatus.PENDING, 1); // 1 unit needed
 
-        when(userRepository.findById(donor.getId())).thenReturn(Optional.of(donor));
+        when(userRepository.findByIdForUpdate(donor.getId())).thenReturn(Optional.of(donor));
         when(bloodRequestRepository.findForUpdateById(request.getId())).thenReturn(Optional.of(request));
         when(donorAcceptanceRepository.existsByRequestIdAndDonorIdAndStatus(
                 request.getId(), donor.getId(), AcceptanceStatus.ACTIVE)).thenReturn(false);
@@ -133,10 +137,12 @@ class BloodRequestServiceAcceptTest {
     void accept_rejectsUnverifiedDonor() {
         User donor = user("Donor");
         donor.setIsVerified(false);
-        when(userRepository.findById(donor.getId())).thenReturn(Optional.of(donor));
+        BloodRequest request = request(user("Requester"), RequestStatus.PENDING, 1);
+        when(bloodRequestRepository.findForUpdateById(request.getId())).thenReturn(Optional.of(request));
+        when(userRepository.findByIdForUpdate(donor.getId())).thenReturn(Optional.of(donor));
 
         AuthException error = assertThrows(AuthException.class,
-                () -> service.acceptRequest(UUID.randomUUID(), donor.getId()));
+                () -> service.acceptRequest(request.getId(), donor.getId()));
 
         assertEquals(ErrorCode.USER_NOT_VERIFIED, error.getErrorCode());
         verifyNoInteractions(notificationService);
@@ -146,14 +152,31 @@ class BloodRequestServiceAcceptTest {
     void accept_rejectsADonorWhoIsStillRestingAndSaysUntilWhen() {
         User donor = user("Donor");
         donor.setLastDonationDate(LocalDateTime.now().minusDays(89));
-        when(userRepository.findById(donor.getId())).thenReturn(Optional.of(donor));
+        BloodRequest request = request(user("Requester"), RequestStatus.PENDING, 1);
+        when(bloodRequestRepository.findForUpdateById(request.getId())).thenReturn(Optional.of(request));
+        when(userRepository.findByIdForUpdate(donor.getId())).thenReturn(Optional.of(donor));
 
         AuthException error = assertThrows(AuthException.class,
-                () -> service.acceptRequest(UUID.randomUUID(), donor.getId()));
+                () -> service.acceptRequest(request.getId(), donor.getId()));
 
         assertEquals(ErrorCode.INVALID_REQUEST, error.getErrorCode());
         assertTrue(error.getMessage().contains(String.valueOf(LocalDate.now().plusDays(1).getYear())));
-        verifyNoInteractions(bloodRequestRepository, notificationService);
+        verify(donorAcceptanceRepository, never()).save(any());
+        verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    void accept_rejectsADonorWhoIsHelpingAnotherRequest() {
+        User donor = user("Donor");
+        BloodRequest request = request(user("Requester"), RequestStatus.PENDING, 1);
+        when(userRepository.findByIdForUpdate(donor.getId())).thenReturn(Optional.of(donor));
+        when(bloodRequestRepository.findForUpdateById(request.getId())).thenReturn(Optional.of(request));
+        doThrow(new AuthException(ErrorCode.INVALID_REQUEST, "busy")).when(donorCommitments).requireFree(donor.getId());
+
+        assertThrows(AuthException.class, () -> service.acceptRequest(request.getId(), donor.getId()));
+
+        verify(donorAcceptanceRepository, never()).save(any());
+        assertEquals(RequestStatus.PENDING, request.getStatus());
     }
 
     @Test
@@ -162,7 +185,7 @@ class BloodRequestServiceAcceptTest {
         User donor = user("Donor");
         BloodRequest request = request(requester, RequestStatus.PENDING, 2); // 2 units needed
 
-        when(userRepository.findById(donor.getId())).thenReturn(Optional.of(donor));
+        when(userRepository.findByIdForUpdate(donor.getId())).thenReturn(Optional.of(donor));
         when(bloodRequestRepository.findForUpdateById(request.getId())).thenReturn(Optional.of(request));
         // This donor has already accepted
         when(donorAcceptanceRepository.existsByRequestIdAndDonorIdAndStatus(
@@ -183,7 +206,7 @@ class BloodRequestServiceAcceptTest {
         // Simulate already has 1 acceptance (fully met)
         request.setActiveAcceptedCount(1);
 
-        when(userRepository.findById(donor.getId())).thenReturn(Optional.of(donor));
+        when(userRepository.findByIdForUpdate(donor.getId())).thenReturn(Optional.of(donor));
         when(bloodRequestRepository.findForUpdateById(request.getId())).thenReturn(Optional.of(request));
         when(donorAcceptanceRepository.existsByRequestIdAndDonorIdAndStatus(
                 request.getId(), donor.getId(), AcceptanceStatus.ACTIVE)).thenReturn(false);
@@ -209,7 +232,7 @@ class BloodRequestServiceAcceptTest {
         User donor = user("Donor");
         BloodRequest request = request(requester, RequestStatus.PENDING, 3); // 3 units needed, 0 accepted
 
-        when(userRepository.findById(donor.getId())).thenReturn(Optional.of(donor));
+        when(userRepository.findByIdForUpdate(donor.getId())).thenReturn(Optional.of(donor));
         when(bloodRequestRepository.findForUpdateById(request.getId())).thenReturn(Optional.of(request));
         when(donorAcceptanceRepository.existsByRequestIdAndDonorIdAndStatus(
                 request.getId(), donor.getId(), AcceptanceStatus.ACTIVE)).thenReturn(false);

@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.modules.user.application.service.BlockService;
 import com.bd.blooddonorfinder.modules.chat.application.service.ChatService;
@@ -71,6 +72,8 @@ class BloodRequestCloseTest {
     private RequestDeadlinePolicy deadlinePolicy = new RequestDeadlinePolicy(72, 24, 6, 30);
     @Mock
     private BlockService blockService;
+    @Mock
+    private DonorCommitments donorCommitments;
     @Spy
     private DonationGap donationGap = new DonationGap(90);
     @InjectMocks

@@ -54,6 +54,7 @@ public class InvitationService {
     private final BloodRequestService bloodRequestService;
     private final BlockService blockService;
     private final DonationGap donationGap;
+    private final DonorCommitments donorCommitments;
 
     @Value("${default.geo.search.radius:30}")
     private double defaultSearchRadiusKm;
@@ -94,18 +95,20 @@ public class InvitationService {
         return toDtos(invitations);
     }
 
-    /** Leaves out people who could not accept: the requester, resting donors, hidden, blocked or inactive accounts and earlier donors. */
+    /** Leaves out people who could not accept: the requester, resting or busy donors, hidden, blocked or inactive accounts and earlier donors. */
     private List<User> findInvitableDonors(BloodRequest request, List<UUID> donorIds) {
         Set<UUID> excluded = request.getAcceptances().stream()
                 .map(acceptance -> acceptance.getDonor().getId())
                 .collect(Collectors.toSet());
         Set<UUID> blocked = blockService.findBlockedEitherWay(request.getRequester().getId());
+        Set<UUID> busy = donorCommitments.findBusyDonorIds();
         return userRepository.findAllById(Set.copyOf(donorIds)).stream()
                 .filter(donor -> !blocked.contains(donor.getId()))
                 .filter(donor -> !donor.getId().equals(request.getRequester().getId()))
                 .filter(donor -> !excluded.contains(donor.getId()) && !request.hasDonor(donor.getId()))
                 .filter(User::canBeFound)
                 .filter(donationGap::hasPassedFor)
+                .filter(donor -> !busy.contains(donor.getId()))
                 .filter(donor -> donor.isActive() && Boolean.TRUE.equals(donor.getIsVerified()))
                 .filter(donor -> !Boolean.FALSE.equals(donor.getIsAvailable()))
                 .toList();

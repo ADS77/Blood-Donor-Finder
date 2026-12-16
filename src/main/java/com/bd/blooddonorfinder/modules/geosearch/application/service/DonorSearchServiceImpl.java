@@ -1,5 +1,8 @@
 package com.bd.blooddonorfinder.modules.geosearch.application.service;
 
+import java.util.UUID;
+import java.util.Set;
+import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
 import com.bd.blooddonorfinder.shared.domain.GeoLocation;
 import com.bd.blooddonorfinder.payload.response.GeoResponse;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
@@ -31,6 +34,7 @@ public class DonorSearchServiceImpl implements DonorSearchService{
     private final GeoLocationService geoLocationService;
     private final Executor geoFetchExecutor;
     private final DonationGap donationGap;
+    private final DonorCommitments donorCommitments;
 
     /** Freshness window — donors with older coordinates are excluded from nearby/notify flows. */
     @Value("${app.search.max-location-age-days:90}")
@@ -39,12 +43,14 @@ public class DonorSearchServiceImpl implements DonorSearchService{
     public DonorSearchServiceImpl(UserRepository userRepository,
                                   GeoLocationService geoLocationService,
                                   @Qualifier("geoFetchExecutor") Executor geoFetchExecutor,
-                                  DonationGap donationGap) {
+                                  DonationGap donationGap,
+                                  DonorCommitments donorCommitments) {
         this.userRepository = userRepository;
 
         this.geoLocationService = geoLocationService;
         this.geoFetchExecutor = geoFetchExecutor;
         this.donationGap = donationGap;
+        this.donorCommitments = donorCommitments;
     }
 
     @Override
@@ -141,8 +147,10 @@ public class DonorSearchServiceImpl implements DonorSearchService{
     @Override
     public List<User> findNearByEligibleDonors(DonorSearchRequest searchRequest) {
         List<User> nearByDonors = findNearByDonors(searchRequest);
-        List<User> eligibleDonors = donationGap.keepEligible(nearByDonors);
-        return eligibleDonors;
+        Set<UUID> busy = donorCommitments.findBusyDonorIds();
+        return donationGap.keepEligible(nearByDonors).stream()
+                .filter(donor -> !busy.contains(donor.getId()))
+                .toList();
     }
 
 

@@ -1,5 +1,8 @@
 package com.bd.blooddonorfinder.modules.geosearch.adapter.out.elasticsearch.impl;
 
+import java.util.UUID;
+import java.util.Set;
+import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
 import java.time.format.DateTimeFormatter;
 import java.time.LocalDateTime;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
@@ -74,12 +77,14 @@ public class UserElasticSearchCustomRepositoryImpl implements UserElasticSearchC
     private final ObjectMapper objectMapper;
     private final ElasticsearchClient elasticsearchClient;
     private final DonationGap donationGap;
+    private final DonorCommitments donorCommitments;
 
     public UserElasticSearchCustomRepositoryImpl(ObjectMapper objectMapper, ElasticsearchClient client,
-                                                 DonationGap donationGap) {
+                                                 DonationGap donationGap, DonorCommitments donorCommitments) {
         this.objectMapper = objectMapper;
         this.elasticsearchClient = client;
         this.donationGap = donationGap;
+        this.donorCommitments = donorCommitments;
     }
 
     @Override
@@ -110,6 +115,7 @@ public class UserElasticSearchCustomRepositoryImpl implements UserElasticSearchC
                         .lon(searchParams.getLongitude())))
                 .distance(searchParams.getRadiusKm() + "km")));
         boolQueryBuilder.filter(buildRestedFilter(donationGap.restingSince()));
+        boolQueryBuilder.mustNot(buildDonorsQuery(donorCommitments.findBusyDonorIds()));
 
         if (searchParams.getMaxLocationAgeDays() != null && searchParams.getMaxLocationAgeDays() > 0) {
             long cutoffMillis = Instant.now()
@@ -147,6 +153,10 @@ public class UserElasticSearchCustomRepositoryImpl implements UserElasticSearchC
                 .mustNot(m -> m.range(r -> r.untyped(u -> u
                         .field(LAST_DONATION_FIELD)
                         .gte(JsonData.of(restingSince.format(INDEX_TIME))))))));
+    }
+
+    static Query buildDonorsQuery(Set<UUID> donorIds) {
+        return Query.of(q -> q.ids(i -> i.values(donorIds.stream().map(UUID::toString).toList())));
     }
 
     private ListResponse<DonorSearchDocument> executeSearch(String index, Query query,
@@ -319,6 +329,7 @@ public class UserElasticSearchCustomRepositoryImpl implements UserElasticSearchC
                 .location(loc -> loc.latlon(ll -> ll.lat(latitude).lon(longitude)))
                 .distance(radiusKm + "km")));
         boolBuilder.filter(buildRestedFilter(donationGap.restingSince()));
+        boolBuilder.mustNot(buildDonorsQuery(donorCommitments.findBusyDonorIds()));
 
         // Filter: location freshness
         if (maxLocationAgeDays != null && maxLocationAgeDays > 0) {

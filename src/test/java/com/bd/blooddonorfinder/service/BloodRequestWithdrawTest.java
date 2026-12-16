@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.modules.user.application.service.BlockService;
 import com.bd.blooddonorfinder.modules.chat.application.service.ChatService;
@@ -68,6 +69,8 @@ class BloodRequestWithdrawTest {
     private RequestDeadlinePolicy deadlinePolicy = new RequestDeadlinePolicy(72, 24, 6, 30);
     @Mock
     private BlockService blockService;
+    @Mock
+    private DonorCommitments donorCommitments;
     @Spy
     private DonationGap donationGap = new DonationGap(90);
     @InjectMocks
@@ -120,7 +123,7 @@ class BloodRequestWithdrawTest {
         request.claimCompletion(first, Instant.now(), null, Instant.now());
         User third = user();
         third.setIsVerified(true);
-        when(userRepository.findById(third.getId())).thenReturn(Optional.of(third));
+        when(userRepository.findByIdForUpdate(third.getId())).thenReturn(Optional.of(third));
         when(bloodRequestRepository.findWithParticipantsById(request.getId())).thenReturn(Optional.of(request));
 
         assertEquals("PENDING", service.getRequest(request.getId(), third.getId()).status());
@@ -141,7 +144,7 @@ class BloodRequestWithdrawTest {
         request.setExpiresAt(LocalDateTime.now().plusMinutes(30));
         User third = user();
         third.setIsVerified(true);
-        when(userRepository.findById(third.getId())).thenReturn(Optional.of(third));
+        when(userRepository.findByIdForUpdate(third.getId())).thenReturn(Optional.of(third));
 
         service.acceptRequest(request.getId(), third.getId());
 
@@ -233,7 +236,7 @@ class BloodRequestWithdrawTest {
     void accept_refusesADonorWhoWithdrewInsteadOfFailingOnTheConstraint() {
         service.withdrawAcceptance(request.getId(), first.getId(), "busy");
         first.setIsVerified(true);
-        when(userRepository.findById(first.getId())).thenReturn(Optional.of(first));
+        when(userRepository.findByIdForUpdate(first.getId())).thenReturn(Optional.of(first));
         when(donorAcceptanceRepository.existsByRequestIdAndDonorId(request.getId(), first.getId())).thenReturn(true);
 
         AuthException error = assertThrows(AuthException.class,
