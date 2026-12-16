@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.user.application.service;
 
+import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.shared.exception.AuthException;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
 import com.bd.blooddonorfinder.shared.exception.UserNotFoundException;
@@ -43,19 +44,22 @@ public class UserServiceImpl implements UserService{
     private final PiiTokenizer piiTokenizer;
     private final RoleRepository roleRepository;
     private final BlockService blockService;
+    private final DonationGap donationGap;
 
     public UserServiceImpl(UserRepository userRepository,
                            GenericKafkaEventProducer eventProducer,
                            PasswordEncoder passwordEncoder,
                            PiiTokenizer piiTokenizer,
                            RoleRepository roleRepository,
-                           BlockService blockService) {
+                           BlockService blockService,
+                           DonationGap donationGap) {
         this.userRepository = userRepository;
         this.eventProducer = eventProducer;
         this.passwordEncoder = passwordEncoder;
         this.piiTokenizer = piiTokenizer;
         this.roleRepository = roleRepository;
         this.blockService = blockService;
+        this.donationGap = donationGap;
     }
 
     private final String ROLE_DEFAULT = AppPermissions.ROLE_DONOR;
@@ -86,11 +90,11 @@ public class UserServiceImpl implements UserService{
     @Transactional(readOnly = true)
     public DonorDetailDto getDonorDetail(UUID donorId, UUID callerId) {
         // Only active accounts holding the donor role are donors. Unknown,
-        // unverified, admin-only, hidden and blocked accounts all read the same 404 so
+        // unverified, admin-only, hidden, resting and blocked accounts all read the same 404 so
         // the endpoint cannot be used to probe account state.
         User donor = userRepository.findUserWithRolesAndPermissionsById(donorId)
                 .filter(User::isActive)
-                .filter(user -> user.canBeFound() || donorId.equals(callerId))
+                .filter(user -> donorId.equals(callerId) || user.canBeFound() && donationGap.hasPassedFor(user))
                 .filter(user -> !blockService.isBlockedBetween(callerId, donorId))
                 .filter(user -> user.getRoles() != null && user.getRoles().stream()
                         .anyMatch(role -> AppPermissions.ROLE_DONOR.equals(role.getName())))

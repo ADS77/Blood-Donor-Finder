@@ -1,5 +1,10 @@
 package com.bd.blooddonorfinder.service;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.bd.blooddonorfinder.modules.donation.domain.repository.DonationRecordRepository;
+import com.bd.blooddonorfinder.shared.exception.AuthException;
+import java.time.ZoneId;
+import java.time.LocalDateTime;
 import com.bd.blooddonorfinder.modules.geosearch.application.service.LocationIngestService;
 import com.bd.blooddonorfinder.modules.geosearch.application.service.es.ElasticSearchIndexService;
 import com.bd.blooddonorfinder.modules.user.application.dto.UpdateProfileRequest;
@@ -46,6 +51,8 @@ class ProfileUpdateServiceTest {
     private ElasticSearchIndexService elasticSearchIndexService;
     @Mock
     private GeoEnrichmentQueue geoEnrichmentQueue;
+    @Mock
+    private DonationRecordRepository donationRecordRepository;
     @InjectMocks
     private ProfileUpdateService service;
 
@@ -63,6 +70,20 @@ class ProfileUpdateServiceTest {
         user.setId(UUID.randomUUID());
         user.setGeoLocation(home);
         when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+    }
+
+    @Test
+    void lastDonation_cannotBeMovedBeforeAConfirmedDonation() {
+        LocalDateTime confirmed = LocalDateTime.now().minusDays(10);
+        user.setLastDonationDate(confirmed);
+        when(donationRecordRepository.findLatestDonatedAt(user.getId()))
+                .thenReturn(Optional.of(confirmed.atZone(ZoneId.systemDefault()).toInstant()));
+        UpdateProfileRequest request = new UpdateProfileRequest();
+        request.setLastDonationDate(LocalDateTime.now().minusDays(200));
+
+        assertThrows(AuthException.class, () -> service.update(user.getId(), request));
+
+        assertEquals(confirmed, user.getLastDonationDate());
     }
 
     @Test

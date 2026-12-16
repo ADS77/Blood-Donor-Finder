@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.persistence;
 
+import com.bd.blooddonorfinder.modules.donation.domain.repository.DonationRecordRepository;
+import java.util.Set;
 import com.bd.blooddonorfinder.modules.auth.domain.model.PasswordResetToken;
 import com.bd.blooddonorfinder.modules.auth.domain.model.PiiToken;
 import com.bd.blooddonorfinder.modules.auth.domain.model.PiiType;
@@ -71,6 +73,8 @@ class AccountPersistenceTest {
     @Autowired
     private UserRepository users;
     @Autowired
+    private DonationRecordRepository donationRecords;
+    @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired
     private EntityManager entityManager;
@@ -107,6 +111,22 @@ class AccountPersistenceTest {
         entityManager.clear();
         assertNull(requests.findById(request.getId()).orElseThrow().getPatientName());
         assertEquals(0, count("user_block WHERE blocked_user_id = ?", user.getId()));
+    }
+
+    @Test
+    void lastDonation_onlyMovesForward() {
+        entityManager.flush();
+        LocalDateTime recent = LocalDateTime.of(2026, 11, 1, 9, 0);
+        LocalDateTime older = LocalDateTime.of(2026, 1, 1, 9, 0);
+
+        users.recordDonation(user.getId(), recent);
+        users.recordDonationRated(user.getId(), older, 5);
+        users.advanceLastDonation(user.getId(), older);
+
+        assertEquals(recent, users.findLastDonationDate(user.getId()));
+        assertEquals(Set.of(user.getId()), users.findIdsDonatedSince(List.of(user.getId()), recent));
+        assertTrue(users.findIdsDonatedSince(List.of(user.getId()), recent.plusSeconds(1)).isEmpty());
+        assertTrue(donationRecords.findLatestDonatedAt(user.getId()).isEmpty());
     }
 
     @Test

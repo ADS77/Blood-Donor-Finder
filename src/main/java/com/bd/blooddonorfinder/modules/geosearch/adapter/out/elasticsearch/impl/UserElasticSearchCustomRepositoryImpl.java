@@ -1,5 +1,8 @@
 package com.bd.blooddonorfinder.modules.geosearch.adapter.out.elasticsearch.impl;
 
+import java.time.format.DateTimeFormatter;
+import java.time.LocalDateTime;
+import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.DistanceUnit;
 import co.elastic.clients.elasticsearch._types.FieldValue;
@@ -51,6 +54,8 @@ public class UserElasticSearchCustomRepositoryImpl implements UserElasticSearchC
 
     private static final String GEO_LOCATION_FIELD = "location";
     private static final String GEO_UPDATED_AT_FIELD = "geoUpdatedAt";
+    private static final String LAST_DONATION_FIELD = "lastDonationDate";
+    private static final DateTimeFormatter INDEX_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
     // Stable, unique tie-break for search_after pagination. Elasticsearch 8
     // forbids sorting on the internal _id field unless cluster-wide id
     // fielddata is enabled, so we sort on the document's keyword sub-field.
@@ -68,10 +73,13 @@ public class UserElasticSearchCustomRepositoryImpl implements UserElasticSearchC
 
     private final ObjectMapper objectMapper;
     private final ElasticsearchClient elasticsearchClient;
+    private final DonationGap donationGap;
 
-    public UserElasticSearchCustomRepositoryImpl(ObjectMapper objectMapper, ElasticsearchClient client) {
+    public UserElasticSearchCustomRepositoryImpl(ObjectMapper objectMapper, ElasticsearchClient client,
+                                                 DonationGap donationGap) {
         this.objectMapper = objectMapper;
         this.elasticsearchClient = client;
+        this.donationGap = donationGap;
     }
 
     @Override
@@ -101,6 +109,7 @@ public class UserElasticSearchCustomRepositoryImpl implements UserElasticSearchC
                         .lat(searchParams.getLatitude())
                         .lon(searchParams.getLongitude())))
                 .distance(searchParams.getRadiusKm() + "km")));
+        boolQueryBuilder.filter(buildRestedFilter(donationGap.restingSince()));
 
         if (searchParams.getMaxLocationAgeDays() != null && searchParams.getMaxLocationAgeDays() > 0) {
             long cutoffMillis = Instant.now()
@@ -130,6 +139,14 @@ public class UserElasticSearchCustomRepositoryImpl implements UserElasticSearchC
                         .gte(JsonData.of(cutoffMillis)))))
                 .should(s -> s.bool(nb -> nb.mustNot(mn -> mn.exists(e -> e.field(GEO_UPDATED_AT_FIELD)))))
                 .minimumShouldMatch("1")));
+    }
+
+    /** Leaves out donors who donated too recently; a donor without a known donation stays. */
+    static Query buildRestedFilter(LocalDateTime restingSince) {
+        return Query.of(q -> q.bool(b -> b
+                .mustNot(m -> m.range(r -> r.untyped(u -> u
+                        .field(LAST_DONATION_FIELD)
+                        .gte(JsonData.of(restingSince.format(INDEX_TIME))))))));
     }
 
     private ListResponse<DonorSearchDocument> executeSearch(String index, Query query,
@@ -301,6 +318,7 @@ public class UserElasticSearchCustomRepositoryImpl implements UserElasticSearchC
                 .field(GEO_LOCATION_FIELD)
                 .location(loc -> loc.latlon(ll -> ll.lat(latitude).lon(longitude)))
                 .distance(radiusKm + "km")));
+        boolBuilder.filter(buildRestedFilter(donationGap.restingSince()));
 
         // Filter: location freshness
         if (maxLocationAgeDays != null && maxLocationAgeDays > 0) {

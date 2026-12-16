@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.request.application.service;
 
+import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.modules.user.application.service.BlockService;
 import com.bd.blooddonorfinder.modules.request.application.dto.*;
 import com.bd.blooddonorfinder.modules.request.domain.model.*;
@@ -52,6 +53,7 @@ public class InvitationService {
     private final NotificationService notificationService;
     private final BloodRequestService bloodRequestService;
     private final BlockService blockService;
+    private final DonationGap donationGap;
 
     @Value("${default.geo.search.radius:30}")
     private double defaultSearchRadiusKm;
@@ -92,7 +94,7 @@ public class InvitationService {
         return toDtos(invitations);
     }
 
-    /** Leaves out people who could not accept: the requester, hidden, blocked or inactive accounts and earlier donors. */
+    /** Leaves out people who could not accept: the requester, resting donors, hidden, blocked or inactive accounts and earlier donors. */
     private List<User> findInvitableDonors(BloodRequest request, List<UUID> donorIds) {
         Set<UUID> excluded = request.getAcceptances().stream()
                 .map(acceptance -> acceptance.getDonor().getId())
@@ -103,6 +105,7 @@ public class InvitationService {
                 .filter(donor -> !donor.getId().equals(request.getRequester().getId()))
                 .filter(donor -> !excluded.contains(donor.getId()) && !request.hasDonor(donor.getId()))
                 .filter(User::canBeFound)
+                .filter(donationGap::hasPassedFor)
                 .filter(donor -> donor.isActive() && Boolean.TRUE.equals(donor.getIsVerified()))
                 .filter(donor -> !Boolean.FALSE.equals(donor.getIsAvailable()))
                 .toList();

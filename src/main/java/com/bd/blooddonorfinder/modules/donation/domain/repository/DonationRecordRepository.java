@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.donation.domain.repository;
 
+import java.util.Optional;
 import com.bd.blooddonorfinder.modules.donation.domain.model.donation.DonationRecord;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -13,6 +14,9 @@ import java.util.UUID;
 
 @Repository
 public interface DonationRecordRepository extends JpaRepository<DonationRecord, UUID> {
+
+    @Query("SELECT MAX(d.donatedAt) FROM DonationRecord d WHERE d.donor.id = :donorId")
+    Optional<Instant> findLatestDonatedAt(@Param("donorId") UUID donorId);
 
     /** Donor's donation history, newest first (keyset via donatedAt cursor). */
     // Two variants instead of a nullable cursor parameter; see

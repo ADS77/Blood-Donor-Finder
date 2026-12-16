@@ -60,6 +60,7 @@ public class DonationServiceImpl implements DonationService {
     private final ChatService chatService;
     private final NotificationService notificationService;
     private final RequestDeadlinePolicy deadlinePolicy;
+    private final LastDonationSync lastDonationSync;
     private final long futureToleranceSeconds;
 
     public DonationServiceImpl(BloodRequestRepository bloodRequestRepository,
@@ -70,6 +71,7 @@ public class DonationServiceImpl implements DonationService {
                                ChatService chatService,
                                NotificationService notificationService,
                                RequestDeadlinePolicy deadlinePolicy,
+                               LastDonationSync lastDonationSync,
                                @Value("${app.donation.future-tolerance-seconds:300}") long futureToleranceSeconds) {
         this.bloodRequestRepository = bloodRequestRepository;
         this.donorAcceptanceRepository = donorAcceptanceRepository;
@@ -79,6 +81,7 @@ public class DonationServiceImpl implements DonationService {
         this.chatService = chatService;
         this.notificationService = notificationService;
         this.deadlinePolicy = deadlinePolicy;
+        this.lastDonationSync = lastDonationSync;
         this.futureToleranceSeconds = futureToleranceSeconds;
     }
 
@@ -280,6 +283,7 @@ public class DonationServiceImpl implements DonationService {
         } else {
             userRepository.recordDonation(donor.getId(), toLocalDateTime(donatedAt));
         }
+        lastDonationSync.donationRecorded(donor.getId());
 
         DonationRecord record = new DonationRecord();
         record.setRequest(request);

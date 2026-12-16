@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.modules.user.application.service.BlockService;
 import com.bd.blooddonorfinder.modules.notification.application.service.NotificationService;
 import com.bd.blooddonorfinder.modules.notification.domain.model.NotificationType;
@@ -34,6 +35,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Instant;
@@ -81,6 +83,8 @@ class InvitationAnswerTest {
     private BloodRequestService bloodRequestService;
     @Mock
     private BlockService blockService;
+    @Spy
+    private DonationGap donationGap = new DonationGap(90);
     @InjectMocks
     private InvitationService service;
 

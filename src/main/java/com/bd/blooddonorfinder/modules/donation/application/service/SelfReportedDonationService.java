@@ -24,6 +24,7 @@ public class SelfReportedDonationService {
     private final SelfReportedDonationRepository donationRepository;
     private final UserRepository userRepository;
     private final GenericKafkaEventProducer eventProducer;
+    private final LastDonationSync lastDonationSync;
 
     @Transactional
     public SelfReportedDonationDto addDonation(UUID userId, SelfReportedDonationDto dto) {
@@ -40,6 +41,8 @@ public class SelfReportedDonationService {
         donation.setNotes(dto.getNotes());
 
         SelfReportedDonation saved = donationRepository.save(donation);
+        userRepository.advanceLastDonation(userId, dto.getDonationDate().atStartOfDay());
+        lastDonationSync.donationRecorded(userId);
 
         log.info("Self-reported donation added by user {}", userId);
 

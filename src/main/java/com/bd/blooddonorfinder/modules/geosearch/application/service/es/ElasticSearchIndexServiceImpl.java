@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.geosearch.application.service.es;
 
+import java.util.Collections;
 import com.bd.blooddonorfinder.shared.utils.ApproximateLocation;
 import com.bd.blooddonorfinder.shared.messaging.model.events.UserRegisteredEvent;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
@@ -32,6 +33,7 @@ public class ElasticSearchIndexServiceImpl implements ElasticSearchIndexService{
     private final UserRepository userRepository;
 
     private static final int RETRY_ON_CONFLICT = 3;
+    private static final DateTimeFormatter INDEX_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
 
     public ElasticSearchIndexServiceImpl(RegisteredDonorDocumentRepository donorDocumentRepository,
                                          ElasticsearchOperations elasticsearchOperations,
@@ -74,7 +76,7 @@ public class ElasticSearchIndexServiceImpl implements ElasticSearchIndexService{
         Map<String, Object> partialDoc = new HashMap<>();
         partialDoc.put("location", Map.of(
                 "lat", ApproximateLocation.round(latitude), "lon", ApproximateLocation.round(longitude)));
-        partialDoc.put("updatedAt", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")));
+        partialDoc.put("updatedAt", format(LocalDateTime.now()));
         // Freshness stamp: any confirmed geo write (device update or enrichment)
         // makes the donor's position fresh for nearby searches.
         partialDoc.put("geoUpdatedAt", System.currentTimeMillis());
@@ -159,7 +161,8 @@ public class ElasticSearchIndexServiceImpl implements ElasticSearchIndexService{
             partialDoc.put("district", user.getGeoLocation().getDistrict());
             partialDoc.put("country", user.getGeoLocation().getCountry());
         }
-        partialDoc.put("updatedAt", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss")));
+        partialDoc.put("lastDonationDate", format(user.getLastDonationDate()));
+        partialDoc.put("updatedAt", format(LocalDateTime.now()));
 
         UpdateQuery updateQuery = UpdateQuery.builder(userId.toString())
                 .withDocument(Document.from(partialDoc))
@@ -173,6 +176,25 @@ public class ElasticSearchIndexServiceImpl implements ElasticSearchIndexService{
             log.warn("Elastic doc missing for userId={} during profile update — healing from the database", userId);
             indexDonorFromDatabase(userId);
         }
+    }
+
+    @Override
+    public void updateLastDonation(UUID userId, LocalDateTime lastDonationDate) {
+        UpdateQuery updateQuery = UpdateQuery.builder(userId.toString())
+                .withDocument(Document.from(Collections.singletonMap("lastDonationDate", format(lastDonationDate))))
+                .withRetryOnConflict(RETRY_ON_CONFLICT)
+                .withDocAsUpsert(false)
+                .build();
+        try {
+            elasticsearchOperations.update(updateQuery, IndexCoordinates.of(ElasticIndexes.REGISTERED_DONORS_INDEX));
+        } catch (org.springframework.data.elasticsearch.ResourceNotFoundException e) {
+            // Hidden donors are not indexed; whoever comes back is read from the database
+            log.debug("No search document to update for userId={}", userId);
+        }
+    }
+
+    private static String format(LocalDateTime time) {
+        return time == null ? null : time.format(INDEX_TIME);
     }
 
     /** Unconfirmed, deleted and hidden accounts stay out of the index. */

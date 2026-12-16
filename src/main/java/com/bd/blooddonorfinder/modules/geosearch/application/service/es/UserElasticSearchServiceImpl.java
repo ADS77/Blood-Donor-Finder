@@ -1,5 +1,8 @@
 package com.bd.blooddonorfinder.modules.geosearch.application.service.es;
 
+import java.util.UUID;
+import java.util.Set;
+import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.shared.exception.ElasticSearchOperationException;
 import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.Location;
 import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.QueryModel.UserQueryModel;
@@ -68,6 +71,7 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
     private final DonorGeoRedisService donorGeoRedisService;
     private final RegisteredDonorDocumentRepository registeredDonorDocumentRepository;
     private final UserRepository userRepository;
+    private final DonationGap donationGap;
     private final Executor dashboardExecutor;
 
     public UserElasticSearchServiceImpl(UserElasticSearchRepository userElasticSearchRepository,
@@ -75,12 +79,14 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
                                         DonorGeoRedisService donorGeoRedisService,
                                         RegisteredDonorDocumentRepository registeredDonorDocumentRepository,
                                         UserRepository userRepository,
+                                        DonationGap donationGap,
                                         @Qualifier("dashboardExecutor") Executor dashboardExecutor) {
         this.userElasticSearchRepository = userElasticSearchRepository;
         this.userElasticSearchCustomRepository = userElasticSearchCustomRepository;
         this.donorGeoRedisService = donorGeoRedisService;
         this.registeredDonorDocumentRepository = registeredDonorDocumentRepository;
         this.userRepository = userRepository;
+        this.donationGap = donationGap;
         this.dashboardExecutor = dashboardExecutor;
     }
 
@@ -195,7 +201,7 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
 
         while (true) {
             GeoDonorSearchParams geoParams = GeoDonorSearchParams.of(searchParams, latitude, longitude, radius, maxLocationAgeDays);
-            result = userElasticSearchCustomRepository.queryForPage(geoParams);
+            result = withoutResting(userElasticSearchCustomRepository.queryForPage(geoParams));
             if (result.getCount() > 0) {
                 break;
             }
@@ -328,7 +334,27 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
             }
             donors.add(DonorSearchDocument.from(doc));
         }
-        return donors;
+        return withoutResting(donors);
+    }
+
+    private ListResponse<DonorSearchDocument> withoutResting(ListResponse<DonorSearchDocument> result) {
+        if (result.getData() == null) {
+            return result;
+        }
+        List<DonorSearchDocument> able = withoutResting(result.getData());
+        result.setCount(result.getCount() - (result.getData().size() - able.size()));
+        result.setData(able);
+        return result;
+    }
+
+    /** The index can lag behind a donation, so the database has the last word. */
+    private List<DonorSearchDocument> withoutResting(List<DonorSearchDocument> donors) {
+        if (donors.isEmpty()) {
+            return donors;
+        }
+        Set<UUID> resting = userRepository.findIdsDonatedSince(
+                donors.stream().map(donor -> UUID.fromString(donor.getId())).toList(), donationGap.restingSince());
+        return donors.stream().filter(donor -> !resting.contains(UUID.fromString(donor.getId()))).toList();
     }
 
     /** Maps the indexed shape to the search read model, matching ES backfill semantics. */

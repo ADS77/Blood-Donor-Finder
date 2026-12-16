@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.service;
 
+import java.time.LocalDateTime;
+import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import java.util.Set;
 import com.bd.blooddonorfinder.modules.user.application.service.BlockService;
 import com.bd.blooddonorfinder.modules.notification.application.service.NotificationService;
@@ -36,6 +38,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Instant;
@@ -85,6 +88,8 @@ class InvitationSendTest {
     private BloodRequestService bloodRequestService;
     @Mock
     private BlockService blockService;
+    @Spy
+    private DonationGap donationGap = new DonationGap(90);
     @InjectMocks
     private InvitationService service;
 
@@ -127,11 +132,13 @@ class InvitationSendTest {
 
         User hidden = donor();
         hidden.setPrivacySettings(new PrivacySettingsDto(false, true, true).toMap());
+        User resting = donor();
+        resting.setLastDonationDate(LocalDateTime.now().minusDays(30));
         User blocked = donor();
         when(blockService.findBlockedEitherWay(requester.getId())).thenReturn(Set.of(blocked.getId()));
 
         List<InvitationDto> sent =
-                invite(good, hidden, blocked, inactive, unverified, unavailable, alreadyDonating, withdrew, requester);
+                invite(good, hidden, resting, blocked, inactive, unverified, unavailable, alreadyDonating, withdrew, requester);
 
         assertEquals(List.of(good.getId()), sent.stream().map(InvitationDto::getDonorId).toList());
         verify(rateLimitService).tryConsume(requester.getId(), RateLimitAction.SEND_INVITATION, 1);

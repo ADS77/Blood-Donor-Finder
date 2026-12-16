@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.service.es;
 
+import java.util.Set;
+import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.modules.geosearch.application.service.es.UserElasticSearchServiceImpl;
 import com.bd.blooddonorfinder.modules.geosearch.application.service.geo.DonorGeoRedisService;
 import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.SearchParam.GeoDonorSearchParams;
@@ -59,7 +61,7 @@ class NearbyDonorSearchRedisFastPathTest {
         service = new UserElasticSearchServiceImpl(
                 userElasticSearchRepository, userElasticSearchCustomRepository,
                 donorGeoRedisService, registeredDonorDocumentRepository, userRepository,
-                testExecutor);
+                new DonationGap(90), testExecutor);
         ReflectionTestUtils.setField(service, "defaultMaxLocationAgeDays", 90L);
     }
 
@@ -181,6 +183,43 @@ class NearbyDonorSearchRedisFastPathTest {
         verify(userElasticSearchCustomRepository, org.mockito.Mockito.atLeastOnce())
                 .queryForPage(any(GeoDonorSearchParams.class));
         verify(donorGeoRedisService, never()).searchNearest(anyDouble(), anyDouble(), anyDouble());
+    }
+
+    @Test
+    void donorWhoIsStillResting_isLeftOutOfTheFastPath() {
+        String resting = UUID.randomUUID().toString();
+        String rested = UUID.randomUUID().toString();
+        when(donorGeoRedisService.isEnabled()).thenReturn(true);
+        when(donorGeoRedisService.searchNearest(anyDouble(), anyDouble(), anyDouble()))
+                .thenReturn(List.of(resting, rested));
+        when(registeredDonorDocumentRepository.findAllById(anyList())).thenReturn(List.of(
+                donorDoc(resting, "O+", System.currentTimeMillis()), donorDoc(rested, "O+", System.currentTimeMillis())));
+        when(userRepository.findIdsDonatedSince(any(), any())).thenReturn(Set.of(UUID.fromString(resting)));
+
+        NearbyDonorSearchResponse response = service.searchNearbyDonors(request(23.8, 90.4));
+
+        assertEquals(List.of(rested), response.getDonors().stream().map(DonorSearchDocument::getId).toList());
+        assertEquals(1, response.getTotalHits());
+    }
+
+    @Test
+    void outdatedIndex_doesNotBringBackADonorWhoIsStillResting() {
+        String resting = UUID.randomUUID().toString();
+        String rested = UUID.randomUUID().toString();
+        when(donorGeoRedisService.isEnabled()).thenReturn(false);
+        when(userElasticSearchCustomRepository.queryForPage(any(GeoDonorSearchParams.class))).thenAnswer(call -> {
+            var found = new com.bd.blooddonorfinder.payload.response.ListResponse<DonorSearchDocument>();
+            found.setData(List.of(DonorSearchDocument.builder().id(resting).build(),
+                    DonorSearchDocument.builder().id(rested).build()));
+            found.setCount(2);
+            return found;
+        });
+        when(userRepository.findIdsDonatedSince(any(), any())).thenReturn(Set.of(UUID.fromString(resting)));
+
+        NearbyDonorSearchResponse response = service.searchNearbyDonors(request(23.8, 90.4));
+
+        assertEquals(List.of(rested), response.getDonors().stream().map(DonorSearchDocument::getId).toList());
+        assertEquals(1, response.getTotalHits());
     }
 
     /** Wires the ES fallback loop to return an empty result on every probe. */

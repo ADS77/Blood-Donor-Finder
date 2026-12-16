@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.request.application.service;
 
+import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.modules.user.application.service.BlockService;
 import com.bd.blooddonorfinder.shared.exception.AuthException;
 import com.bd.blooddonorfinder.shared.exception.UserNotFoundException;
@@ -57,6 +58,7 @@ public class BloodRequestServiceImpl implements BloodRequestService {
     private final BloodRequestSearchRepository bloodRequestSearchRepository;
     private final RequestDeadlinePolicy deadlinePolicy;
     private final BlockService blockService;
+    private final DonationGap donationGap;
 
     /**
      * Amplification guard: every PENDING request feeds the escalation ladder
@@ -75,7 +77,8 @@ public class BloodRequestServiceImpl implements BloodRequestService {
                                    NotificationService notificationService,
                                    BloodRequestSearchRepository bloodRequestSearchRepository,
                                    RequestDeadlinePolicy deadlinePolicy,
-                                   BlockService blockService) {
+                                   BlockService blockService,
+                                   DonationGap donationGap) {
         this.bloodRequestRepository = bloodRequestRepository;
         this.donorAcceptanceRepository = donorAcceptanceRepository;
         this.invitationRepository = invitationRepository;
@@ -86,6 +89,7 @@ public class BloodRequestServiceImpl implements BloodRequestService {
         this.bloodRequestSearchRepository = bloodRequestSearchRepository;
         this.deadlinePolicy = deadlinePolicy;
         this.blockService = blockService;
+        this.donationGap = donationGap;
     }
 
     @Override
@@ -285,6 +289,7 @@ public class BloodRequestServiceImpl implements BloodRequestService {
             throw new AuthException(ErrorCode.USER_NOT_VERIFIED,
                     "Only verified donors can accept requests");
         }
+        donationGap.requirePassedFor(donor);
 
         // Locked: cancel, expiry and other donors' accepts wait for each other
         BloodRequest request = bloodRequestRepository.findForUpdateById(requestId)

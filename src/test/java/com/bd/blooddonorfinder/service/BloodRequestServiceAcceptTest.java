@@ -1,5 +1,8 @@
 package com.bd.blooddonorfinder.service;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.modules.user.application.service.BlockService;
 import com.bd.blooddonorfinder.modules.chat.application.service.ChatService;
 import com.bd.blooddonorfinder.modules.notification.application.service.NotificationService;
@@ -77,7 +80,7 @@ class BloodRequestServiceAcceptTest {
     void setUp() {
         service = new BloodRequestServiceImpl(bloodRequestRepository, donorAcceptanceRepository, invitationRepository, scheduleRepository, userRepository, chatService, notificationService, bloodRequestSearchRepository,
                 new RequestDeadlinePolicy(72, 24, 6, 30),
-                blockService);
+                blockService, new DonationGap(90));
     }
 
     @Test
@@ -137,6 +140,20 @@ class BloodRequestServiceAcceptTest {
 
         assertEquals(ErrorCode.USER_NOT_VERIFIED, error.getErrorCode());
         verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    void accept_rejectsADonorWhoIsStillRestingAndSaysUntilWhen() {
+        User donor = user("Donor");
+        donor.setLastDonationDate(LocalDateTime.now().minusDays(89));
+        when(userRepository.findById(donor.getId())).thenReturn(Optional.of(donor));
+
+        AuthException error = assertThrows(AuthException.class,
+                () -> service.acceptRequest(UUID.randomUUID(), donor.getId()));
+
+        assertEquals(ErrorCode.INVALID_REQUEST, error.getErrorCode());
+        assertTrue(error.getMessage().contains(String.valueOf(LocalDate.now().plusDays(1).getYear())));
+        verifyNoInteractions(bloodRequestRepository, notificationService);
     }
 
     @Test

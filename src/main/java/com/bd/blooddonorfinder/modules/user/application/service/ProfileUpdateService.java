@@ -1,5 +1,11 @@
 package com.bd.blooddonorfinder.modules.user.application.service;
 
+import com.bd.blooddonorfinder.modules.donation.domain.repository.DonationRecordRepository;
+import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
+import com.bd.blooddonorfinder.shared.exception.AuthException;
+import java.time.ZoneId;
+import java.time.LocalDateTime;
+import java.time.LocalDate;
 import com.bd.blooddonorfinder.modules.geosearch.application.service.LocationIngestService;
 import com.bd.blooddonorfinder.modules.geosearch.application.service.es.ElasticSearchIndexService;
 import com.bd.blooddonorfinder.modules.user.application.dto.UpdateProfileRequest;
@@ -29,6 +35,7 @@ public class ProfileUpdateService {
     private final LocationIngestService locationIngestService;
     private final ElasticSearchIndexService elasticSearchIndexService;
     private final GeoEnrichmentQueue geoEnrichmentQueue;
+    private final DonationRecordRepository donationRecordRepository;
 
     @Transactional
     public void update(UUID userId, UpdateProfileRequest request) {
@@ -61,7 +68,20 @@ public class ProfileUpdateService {
             user.setIsAvailable(request.getIsAvailable());
         }
         if (request.getLastDonationDate() != null) {
+            requireNotBeforeConfirmedDonation(user.getId(), request.getLastDonationDate());
             user.setLastDonationDate(request.getLastDonationDate());
+        }
+    }
+
+    /** Otherwise an edit could shorten the rest between two donations. */
+    private void requireNotBeforeConfirmedDonation(UUID userId, LocalDateTime lastDonation) {
+        boolean isTooEarly = donationRecordRepository.findLatestDonatedAt(userId)
+                .map(confirmed -> LocalDate.ofInstant(confirmed, ZoneId.systemDefault()))
+                .filter(confirmed -> lastDonation.toLocalDate().isBefore(confirmed))
+                .isPresent();
+        if (isTooEarly) {
+            throw new AuthException(ErrorCode.INVALID_REQUEST,
+                    "Your last donation cannot be earlier than your latest confirmed donation");
         }
     }
 

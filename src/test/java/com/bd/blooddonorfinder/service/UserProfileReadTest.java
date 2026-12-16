@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.service;
 
+import java.time.LocalDateTime;
+import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.modules.user.application.service.BlockService;
 import com.bd.blooddonorfinder.modules.auth.domain.model.PiiToken;
 import com.bd.blooddonorfinder.modules.auth.domain.model.PiiType;
@@ -64,7 +66,7 @@ class UserProfileReadTest {
     @BeforeEach
     void setUp() {
         service = new UserServiceImpl(userRepository, eventProducer, passwordEncoder,
-                piiTokenizer, roleRepository, blockService);
+                piiTokenizer, roleRepository, blockService, new DonationGap(90));
     }
 
     @Test
@@ -133,6 +135,19 @@ class UserProfileReadTest {
         when(blockService.isBlockedBetween(CALLER_ID, donor.getId())).thenReturn(true);
 
         assertThrows(UserNotFoundException.class, () -> service.getDonorDetail(donor.getId(), CALLER_ID));
+    }
+
+    @Test
+    void getDonorDetail_hidesADonorForNinetyDaysAfterADonation() {
+        User donor = activeDonor();
+        when(userRepository.findUserWithRolesAndPermissionsById(donor.getId())).thenReturn(Optional.of(donor));
+
+        donor.setLastDonationDate(LocalDateTime.now().minusDays(89));
+        assertThrows(UserNotFoundException.class, () -> service.getDonorDetail(donor.getId(), CALLER_ID));
+        assertEquals(donor.getId(), service.getDonorDetail(donor.getId(), donor.getId()).id());
+
+        donor.setLastDonationDate(LocalDateTime.now().minusDays(90));
+        assertEquals(donor.getId(), service.getDonorDetail(donor.getId(), CALLER_ID).id());
     }
 
     @Test

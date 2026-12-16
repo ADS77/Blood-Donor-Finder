@@ -13,6 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.Set;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -156,7 +158,9 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query("""
            UPDATE User u
               SET u.totalDonations = u.totalDonations + 1,
-                  u.lastDonationDate = :donatedAt,
+                  u.lastDonationDate = CASE
+                      WHEN u.lastDonationDate IS NULL OR u.lastDonationDate < :donatedAt THEN :donatedAt
+                      ELSE u.lastDonationDate END,
                   u.ratingCount = u.ratingCount + 1,
                   u.rating = (u.rating * u.ratingCount + :rating) / (u.ratingCount + 1)
             WHERE u.id = :donorId
@@ -171,10 +175,29 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query("""
            UPDATE User u
               SET u.totalDonations = u.totalDonations + 1,
-                  u.lastDonationDate = :donatedAt
+                  u.lastDonationDate = CASE
+                      WHEN u.lastDonationDate IS NULL OR u.lastDonationDate < :donatedAt THEN :donatedAt
+                      ELSE u.lastDonationDate END
             WHERE u.id = :donorId
            """)
     int recordDonation(@Param("donorId") UUID donorId, @Param("donatedAt") LocalDateTime donatedAt);
+
+    /** Moves the last donation forward; an older donation leaves it alone. */
+    @Transactional
+    @Modifying
+    @Query("""
+           UPDATE User u SET u.lastDonationDate = :donatedAt
+            WHERE u.id = :donorId
+              AND (u.lastDonationDate IS NULL OR u.lastDonationDate < :donatedAt)
+           """)
+    int advanceLastDonation(@Param("donorId") UUID donorId, @Param("donatedAt") LocalDateTime donatedAt);
+
+    /** Read from the database, because the updates above bypass loaded users. */
+    @Query("SELECT u.lastDonationDate FROM User u WHERE u.id = :donorId")
+    LocalDateTime findLastDonationDate(@Param("donorId") UUID donorId);
+
+    @Query("SELECT u.id FROM User u WHERE u.id IN :ids AND u.lastDonationDate >= :since")
+    Set<UUID> findIdsDonatedSince(@Param("ids") Collection<UUID> ids, @Param("since") LocalDateTime since);
 
     /** Grants the verified-donor badge; returns 1 only when it changed. */
     @Transactional

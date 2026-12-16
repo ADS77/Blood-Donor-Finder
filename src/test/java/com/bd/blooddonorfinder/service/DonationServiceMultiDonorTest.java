@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.donation.application.service.LastDonationSync;
 import com.bd.blooddonorfinder.modules.chat.application.service.ChatService;
 import com.bd.blooddonorfinder.modules.donation.application.dto.DonationDisputeRequest;
 import com.bd.blooddonorfinder.modules.donation.application.dto.DonationDto;
@@ -64,6 +65,8 @@ class DonationServiceMultiDonorTest {
     private ChatService chatService;
     @Mock
     private NotificationService notificationService;
+    @Mock
+    private LastDonationSync lastDonationSync;
 
     private DonationServiceImpl service;
     private final User requester = user("Requester");
@@ -74,7 +77,8 @@ class DonationServiceMultiDonorTest {
     void setUp() {
         service = new DonationServiceImpl(bloodRequestRepository, donorAcceptanceRepository,
                 donationRecordRepository, bloodRequestSearchRepository, userRepository,
-                chatService, notificationService, new RequestDeadlinePolicy(72, 24, 6, 30), 300);
+                chatService, notificationService, new RequestDeadlinePolicy(72, 24, 6, 30),
+                lastDonationSync, 300);
         lenient().when(donationRecordRepository.save(any(DonationRecord.class))).thenAnswer(invocation -> {
             DonationRecord record = invocation.getArgument(0);
             record.setId(UUID.randomUUID());
@@ -133,6 +137,7 @@ class DonationServiceMultiDonorTest {
         DonationDto firstApproval = service.approve(requester.getId(), request.getId(), null);
 
         assertEquals(second.getId(), firstApproval.donorId());
+        verify(lastDonationSync).donationRecorded(second.getId());
         assertEquals(RequestStatus.ACCEPTED, request.getStatus());
         assertEquals(AcceptanceStatus.DONATED, acceptance(request, second).getStatus());
         assertEquals(first, request.getAcceptedDonor());

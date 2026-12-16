@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service.es;
 
+import java.time.LocalDateTime;
 import com.bd.blooddonorfinder.modules.geosearch.application.service.es.ElasticSearchIndexServiceImpl;
 import com.bd.blooddonorfinder.modules.auth.domain.model.PiiToken;
 import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.documents.RegisteredDonorDocument;
@@ -122,6 +123,28 @@ class HiddenDonorIndexTest {
         service.indexRegisteredDonor(event);
 
         assertEquals("New town", saved.getValue().getCity());
+    }
+
+    @Test
+    void profileUpdate_tellsSearchAboutTheLastDonation() {
+        User donor = donor();
+        donor.setLastDonationDate(LocalDateTime.of(2026, 12, 1, 10, 30));
+        ArgumentCaptor<UpdateQuery> update = ArgumentCaptor.forClass(UpdateQuery.class);
+
+        service.partialUpdateProfile(donor);
+
+        verify(elasticsearch).update(update.capture(), any(IndexCoordinates.class));
+        assertEquals("2026-12-01T10:30:00", update.getValue().getDocument().get("lastDonationDate"));
+    }
+
+    @Test
+    void donation_isIgnoredForADonorWhoIsNotInSearch() {
+        when(elasticsearch.update(any(UpdateQuery.class), any(IndexCoordinates.class)))
+                .thenThrow(new ResourceNotFoundException("missing"));
+
+        service.updateLastDonation(hidden.getId(), LocalDateTime.now());
+
+        verify(documents, never()).save(any());
     }
 
     private User donor() {
