@@ -78,9 +78,7 @@ public class NotificationManagerImpl implements NotificationManager {
             try {
                 email = piiService.decryptEmail(donor);
             } catch (IllegalStateException e) {
-                // Detached users from the Kafka donor-list message do not carry
-                // PII tokens. The direct controller path does, so skip only the
-                // donors whose email cannot be resolved.
+                // One unreadable address must not stop the emails to the others
                 log.warn("Skipping donor notification for userId={}: {}",
                         donor.getId(), e.getMessage());
                 continue;
