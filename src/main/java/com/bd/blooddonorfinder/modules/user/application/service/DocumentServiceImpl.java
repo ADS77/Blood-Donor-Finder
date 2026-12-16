@@ -148,11 +148,21 @@ public class DocumentServiceImpl implements DocumentService {
 
         Document saved = documentRepository.save(document);
         if (docType == DocumentType.PROFILE_PHOTO) {
+            removeEarlierPhotos(ownerId, saved.getId());
             rewardEvents.record(RewardEventType.PROFILE_PHOTO_ADDED, ownerId);
         }
         log.info("Uploaded document {} type={} owner={} bytes={} key={}",
                 saved.getId(), docType, ownerId, saved.getSizeBytes(), saved.getObjectKey());
         return toDto(saved);
+    }
+
+    /** A new profile photo replaces the old one. */
+    private void removeEarlierPhotos(UUID ownerId, UUID currentId) {
+        documentRepository.findByOwnerIdAndDocTypeAndStatus(ownerId, DocumentType.PROFILE_PHOTO, DocumentStatus.ACTIVE)
+                .stream()
+                .map(Document::getId)
+                .filter(id -> !id.equals(currentId))
+                .forEach(id -> delete(ownerId, id, false));
     }
 
     @Override
@@ -360,7 +370,9 @@ public class DocumentServiceImpl implements DocumentService {
                 d.getSizeBytes(),
                 d.getCreatedAt() != null
                         ? d.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                        : 0L);
+                        : 0L,
+                d.getVerificationStatus().name(),
+                d.getRejectionReason());
     }
 
     private static LocalDateTime toLocalDateTime(long epochMs) {

@@ -1,5 +1,8 @@
 package com.bd.blooddonorfinder.modules.reward.application.service;
 
+import java.util.HashMap;
+import java.util.Map;
+import java.time.Duration;
 import com.bd.blooddonorfinder.modules.reward.domain.model.RewardEvent;
 import com.bd.blooddonorfinder.modules.reward.domain.repository.RewardEntryRepository;
 import com.bd.blooddonorfinder.modules.reward.domain.repository.RewardEventRepository;
@@ -24,6 +27,8 @@ import java.util.UUID;
 public class RewardEngine {
 
     private static final int MAX_ATTEMPTS = 10;
+    /** Nobody expects a message about something they did long ago. */
+    private static final Duration WORTH_TELLING = Duration.ofDays(1);
 
     private final RewardEventRepository eventRepository;
     private final RewardRuleRepository ruleRepository;
@@ -35,19 +40,23 @@ public class RewardEngine {
         return eventRepository.findDueIds(Instant.now(), MAX_ATTEMPTS, PageRequest.of(0, limit));
     }
 
+    /** @return the points people should hear about, by user */
     @Transactional
-    public void process(UUID eventId) {
+    public Map<UUID, Integer> process(UUID eventId) {
         RewardEvent event = eventRepository.findForUpdateById(eventId).orElse(null);
         if (event == null || event.isProcessed()) {
-            return;
+            return Map.of();
         }
         RewardRuleBook rules = new RewardRuleBook(ruleRepository.findCurrent());
         List<Award> awards = calculators.stream()
                 .filter(calculator -> calculator.handles().contains(event.getType()))
                 .flatMap(calculator -> calculator.calculate(event, rules))
                 .toList();
-        awards.forEach(this::give);
+        Map<UUID, Integer> given = new HashMap<>();
+        awards.forEach(award -> given.merge(award.userId(), give(award), Integer::sum));
         event.markProcessed();
+        given.values().removeIf(points -> points == 0);
+        return event.getOccurredAt().isAfter(Instant.now().minus(WORTH_TELLING)) ? Map.copyOf(given) : Map.of();
     }
 
     /** Own transaction, because the one that failed was rolled back. */
@@ -62,12 +71,15 @@ public class RewardEngine {
         });
     }
 
-    private void give(Award award) {
+    /** @return 0 when the person already had these points */
+    private int give(Award award) {
         int points = award.rule().getPoints();
         int added = entryRepository.addOnce(award.userId(), award.rule().getCode().name(), award.sourceId(),
                 points, award.rule().getVersion());
-        if (added > 0) {
-            entryRepository.addToAccount(award.userId(), points);
+        if (added == 0) {
+            return 0;
         }
+        entryRepository.addToAccount(award.userId(), points);
+        return points;
     }
 }

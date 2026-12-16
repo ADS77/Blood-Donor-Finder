@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.modules.user.domain.repository;
 
+import com.bd.blooddonorfinder.modules.user.domain.model.DocumentType;
+import com.bd.blooddonorfinder.modules.user.domain.model.DocumentStatus;
 import com.bd.blooddonorfinder.modules.user.domain.model.document.Document;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -40,13 +42,16 @@ public interface DocumentRepository extends JpaRepository<Document, UUID> {
                                         Pageable pageable);
 
     Optional<Document> findByIdAndOwnerIdAndStatus(UUID id, UUID ownerId,
-                                                   com.bd.blooddonorfinder.modules.user.domain.model.DocumentStatus status);
+                                                   DocumentStatus status);
 
-    /** Admin review queue: unverified, still-active documents, oldest first. */
+    List<Document> findByOwnerIdAndDocTypeAndStatus(UUID ownerId, DocumentType docType, DocumentStatus status);
+
+    /** Admin review queue: unverified, still-active reports, oldest first. */
     @Query("""
            SELECT d FROM Document d
            WHERE d.status = "ACTIVE"
              AND d.verificationStatus = "UNVERIFIED"
+             AND d.docType <> "PROFILE_PHOTO"
            ORDER BY d.createdAt ASC
            """)
     List<Document> findVerificationQueue(Pageable pageable);

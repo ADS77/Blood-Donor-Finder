@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.persistence;
 
+import java.util.Map;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.modules.donation.domain.model.donation.DonationConfirmation;
 import com.bd.blooddonorfinder.modules.donation.domain.model.donation.DonationRecord;
@@ -103,7 +104,12 @@ class RewardPersistenceTest {
 
         events.record(RewardEventType.DONATION_CONFIRMED, donation.getId());
         events.record(RewardEventType.DONATION_CONFIRMED, donation.getId());
-        processAll();
+        entityManager.flush();
+        List<UUID> due = engine.findDue(100);
+        assertEquals(Map.of(donor.getId(), 215), engine.process(due.get(0)));
+        assertEquals(Map.of(), engine.process(due.get(1)), "nothing new to tell");
+        entityManager.flush();
+        entityManager.clear();
 
         assertEquals(Set.of("DONATION_CONFIRMED", "ACCEPTED_VERY_FAST", "URGENT_REQUEST", "CHECKED_BLOOD_REPORT",
                 "FIRST_DONATION"), codes());
