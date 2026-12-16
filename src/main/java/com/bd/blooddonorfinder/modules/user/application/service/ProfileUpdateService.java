@@ -62,6 +62,9 @@ public class ProfileUpdateService {
             user.setLastName(request.getLastName().trim());
         }
         if (request.getBloodGroup() != null) {
+            if (request.getBloodGroup() != user.getBloodGroup()) {
+                user.setDocumentVerified(false); // the approved report proved the old group
+            }
             user.setBloodGroup(request.getBloodGroup());
         }
         if (request.getIsAvailable() != null) {

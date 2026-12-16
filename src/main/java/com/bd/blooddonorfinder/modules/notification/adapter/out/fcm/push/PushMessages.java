@@ -38,7 +38,7 @@ final class PushMessages {
             case DONATION_APPROVED -> "Donation confirmed! 🎉";
             case DONATION_DISPUTED -> "Donation completion disputed";
             case URGENT_REQUEST_ALERT -> urgentTitle(payload);
-            case DOCUMENT_VERIFIED -> "Your document was verified ✅";
+            case DOCUMENT_VERIFIED -> isRejected(payload) ? "Your document was not accepted" : "Your document was approved ✅";
             case INVITATION_RECEIVED -> "You're invited to donate blood 🩸";
             case INVITATION_DECLINED -> "Invitation declined";
             case INVITATION_EXPIRED -> "Invitation expired";
@@ -70,7 +70,9 @@ final class PushMessages {
             case URGENT_REQUEST_ALERT -> bloodGroup(payload, "Blood")
                     + ("ROUTINE".equals(payload.get("urgency")) ? " needed" : " urgently needed")
                     + (payload.get("distanceKm") != null ? " ~" + payload.get("distanceKm") + " km away" : "");
-            case DOCUMENT_VERIFIED -> "You are now a verified donor — you'll surface higher in searches.";
+            case DOCUMENT_VERIFIED -> isRejected(payload)
+                    ? str(payload, "reason", "Please upload a clearer document.")
+                    : "Thank you. An admin has checked it.";
             case INVITATION_RECEIVED -> name(payload, "requesterName") + " needs "
                     + bloodGroup(payload, "blood") + " — tap to view details.";
             case INVITATION_DECLINED -> name(payload, "donorName")
@@ -92,6 +94,10 @@ final class PushMessages {
                     + " withdrew from your request" + withdrawReason(payload) + ".";
             case DISPUTE_RESOLVED -> "The dispute for your donation has been resolved by admin.";
         };
+    }
+
+    private static boolean isRejected(Map<String, Object> payload) {
+        return "REJECTED".equals(payload.get("decision"));
     }
 
     private static String declineReason(Map<String, Object> payload) {

@@ -38,8 +38,8 @@ public interface DocumentService {
     List<DocumentReviewDto> verificationQueue(Integer size);
 
     /**
-     * Admin verification decision. Approving a medical document also marks
-     * the owner as a verified donor; both outcomes notify the owner.
+     * Admin verification decision. Approving a blood report also marks
+     * the owner as document-verified; both outcomes notify the owner.
      */
     DocumentVerificationResult verify(UUID adminId, UUID documentId,
                                       com.bd.blooddonorfinder.modules.user.domain.model.DocumentVerificationStatus decision,

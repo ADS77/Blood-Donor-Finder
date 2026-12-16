@@ -166,7 +166,8 @@ public class DocumentServiceImpl implements DocumentService {
                 .stream().map(d -> new DocumentReviewDto(
                         d.getId(), d.getDocType().name(), d.getOwner().getId(),
                         d.getOriginalFilename(), d.getContentType(), d.getSizeBytes(),
-                        toEpochMillis(d.getCreatedAt()), d.getVerificationStatus().name()))
+                        toEpochMillis(d.getCreatedAt()), d.getVerificationStatus().name(),
+                        d.getOwner().getBloodGroup() != null ? d.getOwner().getBloodGroup().name() : null))
                 .toList();
     }
 
@@ -222,9 +223,8 @@ public class DocumentServiceImpl implements DocumentService {
         document = documentRepository.save(document);
 
         boolean donorVerified = false;
-        if (decision == DocumentVerificationStatus.APPROVED && document.getDocType() != DocumentType.PROFILE_PHOTO) {
-            // a validated blood/diagnostic report earns the verified-donor badge
-            donorVerified = userRepository.markVerifiedIfAbsent(document.getOwner().getId()) > 0;
+        if (decision == DocumentVerificationStatus.APPROVED && document.getDocType() == DocumentType.BLOOD_REPORT) {
+            donorVerified = userRepository.markDocumentVerified(document.getOwner().getId()) > 0;
         }
         log.info("Document={} verification={} by admin={} (donorVerified={})",
                 documentId, decision, adminId, donorVerified);

@@ -24,6 +24,14 @@ class PushMessagesTest {
     }
 
     @Test
+    void rejectedDocument_isNotCalledApproved() {
+        Map<String, Object> payload = Map.of("decision", "REJECTED", "reason", "The name is not readable");
+
+        assertEquals("Your document was not accepted", PushMessages.title(NotificationType.DOCUMENT_VERIFIED, payload));
+        assertEquals("The name is not readable", PushMessages.body(NotificationType.DOCUMENT_VERIFIED, payload));
+    }
+
+    @Test
     void routineRequest_isNotCalledUrgent() {
         Map<String, Object> payload = Map.of("bloodGroup", "O_POSITIVE", "urgency", "ROUTINE", "distanceKm", 4);
 

@@ -22,7 +22,7 @@ public enum NotificationType {
     DONATION_DISPUTED,
     /** Broadcast to nearby donors when an urgent request goes unanswered. */
     URGENT_REQUEST_ALERT,
-    /** Admin approved a medical document — owner is now a verified donor. */
+    /** Admin approved or rejected a document, see the "decision" in the payload. */
     DOCUMENT_VERIFIED,
     /** Donor received an invitation to donate blood. */
     INVITATION_RECEIVED,

@@ -31,6 +31,7 @@ public record UserProfileDto(
         String bloodGroup,
         List<String> roles,
         Boolean isVerified,
+        boolean documentVerified,
         Boolean isAvailable,
         Double rating,
         Long ratingCount,
@@ -85,6 +86,7 @@ public record UserProfileDto(
                         .sorted(Comparator.naturalOrder())
                         .toList(),
                 user.getIsVerified(),
+                user.isDocumentVerified(),
                 user.getIsAvailable(),
                 user.getRating(),
                 user.getRatingCount(),

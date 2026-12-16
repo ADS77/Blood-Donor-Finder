@@ -49,6 +49,7 @@ public class UserAnonymizer {
         user.setActive(false);
         user.setEnabled(false);
         user.setIsVerified(false);
+        user.setDocumentVerified(false);
         user.setIsAvailable(false);
         user.setImageUrl(null);
         user.setLastDonationDate(null);

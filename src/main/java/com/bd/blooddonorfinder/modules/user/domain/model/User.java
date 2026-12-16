@@ -75,6 +75,10 @@ public class User {
     @Column(name = "is_verified")
     private Boolean isVerified;
 
+    /** An admin approved the donor's blood report; {@link #isVerified} only means a confirmed account. */
+    @Column(name = "document_verified", nullable = false)
+    private boolean documentVerified;
+
     @Column(name = "is_active", nullable = false)
     private boolean isActive;
 

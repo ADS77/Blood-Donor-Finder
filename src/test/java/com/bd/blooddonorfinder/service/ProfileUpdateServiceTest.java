@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.service;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.bd.blooddonorfinder.modules.donation.domain.repository.DonationRecordRepository;
 import com.bd.blooddonorfinder.shared.exception.AuthException;
@@ -70,6 +72,19 @@ class ProfileUpdateServiceTest {
         user.setId(UUID.randomUUID());
         user.setGeoLocation(home);
         when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+    }
+
+    @Test
+    void newBloodGroup_needsANewReport() {
+        user.setDocumentVerified(true);
+        UpdateProfileRequest request = new UpdateProfileRequest();
+        request.setBloodGroup(BloodGroup.A_POSITIVE);
+        service.update(user.getId(), request);
+        assertTrue(user.isDocumentVerified());
+
+        request.setBloodGroup(BloodGroup.O_NEGATIVE);
+        service.update(user.getId(), request);
+        assertFalse(user.isDocumentVerified());
     }
 
     @Test

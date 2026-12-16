@@ -199,14 +199,14 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query("SELECT u.id FROM User u WHERE u.id IN :ids AND u.lastDonationDate >= :since")
     Set<UUID> findIdsDonatedSince(@Param("ids") Collection<UUID> ids, @Param("since") LocalDateTime since);
 
-    /** Grants the verified-donor badge; returns 1 only when it changed. */
+    /** The donor's blood report was approved; returns 1 only when it changed. */
     @Transactional
     @Modifying
     @Query("""
-           UPDATE User u SET u.isVerified = true
-            WHERE u.id = :userId AND u.isVerified = false
+           UPDATE User u SET u.documentVerified = true
+            WHERE u.id = :userId AND u.documentVerified = false
            """)
-    int markVerifiedIfAbsent(@Param("userId") UUID userId);
+    int markDocumentVerified(@Param("userId") UUID userId);
 
     @Transactional
     @Modifying

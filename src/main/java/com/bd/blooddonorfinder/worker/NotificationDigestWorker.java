@@ -151,7 +151,9 @@ public class NotificationDigestWorker {
             case URGENT_REQUEST_ALERT -> "URGENT: " + (payload.get("bloodGroup") != null
                     ? payload.get("bloodGroup") + " blood needed" : "blood needed")
                     + " near you — open the app to respond.";
-            case DOCUMENT_VERIFIED -> "Your medical document was verified — you are now a confirmed donor.";
+            case DOCUMENT_VERIFIED -> "REJECTED".equals(payload.get("decision"))
+                    ? "Your document was not accepted — open the app to see why."
+                    : "Your document was approved.";
             case INVITATION_RECEIVED -> str(payload, "requesterName", "Someone") + " invited you to donate "
                     + str(payload, "bloodGroup", "blood") + " — open the app to respond.";
             case INVITATION_DECLINED -> str(payload, "donorName", "A donor") + " declined your invitation.";
