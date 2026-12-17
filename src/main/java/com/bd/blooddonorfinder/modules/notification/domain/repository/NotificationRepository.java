@@ -18,12 +18,16 @@ import java.util.UUID;
 @Repository
 public interface NotificationRepository extends JpaRepository<Notification, UUID> {
 
+    // Chat messages are shown and counted in the chat list only. Their rows stay,
+    // for the push message and the digest email.
+
     /** Notification feed, newest first (keyset: everything older than the cursor). */
     // Two variants instead of a nullable cursor parameter; see
     // DocumentRepository.findActiveFeed for the reason.
     @Query("""
            SELECT n FROM Notification n
            WHERE n.recipient.id = :userId
+             AND n.type <> "CHAT_MESSAGE"
            ORDER BY n.createdAt DESC
            """)
     List<Notification> findFeed(@Param("userId") UUID userId,
@@ -33,6 +37,7 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
            SELECT n FROM Notification n
            WHERE n.recipient.id = :userId
              AND n.createdAt < :before
+             AND n.type <> "CHAT_MESSAGE"
            ORDER BY n.createdAt DESC
            """)
     List<Notification> findFeedBefore(@Param("userId") UUID userId,
@@ -50,6 +55,7 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
     @Query("""
            SELECT COUNT(n) FROM Notification n
            WHERE n.recipient.id = :userId AND n.readAt IS NULL
+             AND n.type <> "CHAT_MESSAGE"
            """)
     long countUnread(@Param("userId") UUID userId);
 
@@ -58,12 +64,13 @@ public interface NotificationRepository extends JpaRepository<Notification, UUID
     @Query("""
            UPDATE Notification n SET n.readAt = :readAt
            WHERE n.recipient.id = :userId AND n.readAt IS NULL
+             AND n.type <> "CHAT_MESSAGE"
            """)
     int markAllRead(@Param("userId") UUID userId, @Param("readAt") LocalDateTime readAt);
 
     /**
      * Marks the CHAT_MESSAGE notifications for one chat as read. Reading the
-     * chat in the client clears the badge for its messages; lifecycle
+     * chat in the client keeps its messages out of the digest email; lifecycle
      * notifications (request accepted, donation completed, ...) still require
      * the explicit notification read endpoints.
      */

@@ -35,8 +35,8 @@ public interface NotificationService {
     int markAllRead(UUID userId);
 
     /**
-     * Marks the CHAT_MESSAGE notifications for one chat read so that chat
-     * reads and the notification unread badge stay consistent.
+     * Marks the CHAT_MESSAGE notifications for one chat read, so that the
+     * digest email leaves them out. The feed never contains them.
      */
     int markChatMessagesRead(UUID userId, UUID chatId);
 }

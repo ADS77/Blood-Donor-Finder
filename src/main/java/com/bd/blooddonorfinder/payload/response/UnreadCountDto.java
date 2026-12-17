@@ -2,12 +2,10 @@ package com.bd.blooddonorfinder.payload.response;
 
 /**
  * Bell-badge value with a single, unambiguous meaning: the number of unread
- * notification rows for the caller.
+ * notifications in the caller's feed.
  *
- * <p>CHAT_MESSAGE notifications are marked read together with the chat they
- * belong to (see the chat read endpoint), while lifecycle notifications
- * (request accepted, donation completed, ...) are cleared only through the
- * notification read endpoints. One badge, one source of truth.</p>
+ * <p>Chat messages are not part of the feed or of this number; the chat list
+ * counts them.</p>
  */
 public record UnreadCountDto(long unreadCount) {
 }

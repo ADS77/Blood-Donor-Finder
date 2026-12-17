@@ -275,9 +275,7 @@ public class ChatServiceImpl implements ChatService {
         Chat chat = requireParticipant(chatId, callerId);
         LocalDateTime readAt = LocalDateTime.now();
         int updated = chatMessageRepository.markAllRead(chat.getId(), callerId, readAt);
-        // keep the notification badge coherent: reading the chat clears its
-        // CHAT_MESSAGE notifications, so /notifications/unread-count has one
-        // unambiguous meaning (see NotificationService.markChatMessagesRead)
+        // Messages that were read here must not be sent in the digest email
         int clearedNotifications = notificationService.markChatMessagesRead(callerId, chat.getId());
         if (updated > 0 || clearedNotifications > 0) {
             // read receipt to the sender

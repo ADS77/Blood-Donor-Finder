@@ -118,8 +118,8 @@ public class NotificationServiceImpl implements NotificationService {
 
     /**
      * Marks the CHAT_MESSAGE notifications for one chat read. Called from the
-     * chat read endpoint so the unread badge has a single source of truth: a
-     * chat is read exactly when its chat-message notifications are read.
+     * chat read endpoint, so that messages someone has read are not sent again
+     * in the digest email.
      */
     @Override
     public int markChatMessagesRead(UUID userId, UUID chatId) {
