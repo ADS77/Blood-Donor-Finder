@@ -123,6 +123,10 @@ public class BloodRequest implements Serializable {
     @Column(name = "urgency", nullable = false, length = 20)
     private RequestUrgency urgency = RequestUrgency.ROUTINE;
 
+    /** When the blood is needed; empty on requests made before this was stored. */
+    @Column(name = "needed_by")
+    private Instant neededBy;
+
     /** Auto-expiry deadline; set from the urgency's TTL at creation. */
     @Column(name = "expires_at")
     private LocalDateTime expiresAt;

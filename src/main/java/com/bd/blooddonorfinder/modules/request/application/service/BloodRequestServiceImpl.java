@@ -129,6 +129,7 @@ public class BloodRequestServiceImpl implements BloodRequestService {
         RequestUrgency urgency = bloodRequestDto.getUrgency() != null
                 ? bloodRequestDto.getUrgency() : RequestUrgency.ROUTINE;
         bloodRequest.setUrgency(urgency);
+        bloodRequest.setNeededBy(bloodRequestDto.getNeededBy());
         bloodRequest.setExpiresAt(deadlinePolicy.initialDeadline(urgency, bloodRequestDto.getNeededBy()));
 
         BloodRequest saved = bloodRequestRepository.save(bloodRequest);

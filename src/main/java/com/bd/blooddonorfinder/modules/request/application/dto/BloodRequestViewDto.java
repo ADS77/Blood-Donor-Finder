@@ -24,6 +24,8 @@ import java.util.UUID;
  * @param instructions     ward/floor directions, private like the patient name
  * @param requester        owner summary only — contact happens through the chat
  *                         opened after a donor accepts
+ * @param neededBy         when the blood is needed; null on older requests. The request can
+ *                         stay open longer, see {@code expiresAt}
  * @param chatAvailable    whether the caller may open a conversation for this
  *                         request. It is a capability, not proof that a chat row
  *                         exists; opening is idempotent and stays in the chat API.
@@ -46,6 +48,7 @@ public record BloodRequestViewDto(
         RequesterView requester,
         UUID acceptedDonorId,
         LocalDateTime requestTime,
+        Instant neededBy,
         LocalDateTime expiresAt,
         boolean chatAvailable,
         // Multi-donor acceptance fields
@@ -74,7 +77,7 @@ public record BloodRequestViewDto(
         String visibleStatus = isDonor ? status : RequestStatus.PENDING.name();
         return new BloodRequestViewDto(id, visibleStatus, bloodGroup, requiredQuantity, urgency, message,
                 hospitalName, isDonor ? patientName : null, isDonor ? instructions : null,
-                isDonor || location == null ? location : location.approximate(), requester, isCurrentDonor ? acceptedDonorId : null, requestTime, expiresAt,
+                isDonor || location == null ? location : location.approximate(), requester, isCurrentDonor ? acceptedDonorId : null, requestTime, neededBy, expiresAt,
                 chatAvailable && isDonor, acceptedCount, remainingUnits, ownAcceptances,
                 isCurrentDonor ? timeline : timeline.withoutDisputeReason());
     }
@@ -236,6 +239,7 @@ public record BloodRequestViewDto(
                         owner.getBloodGroup() != null ? owner.getBloodGroup().name() : null),
                 request.getAcceptedDonor() != null ? request.getAcceptedDonor().getId() : null,
                 request.getRequestTime(),
+                request.getNeededBy(),
                 request.getExpiresAt(),
                 // Chat is available when:
                 // 1. Status allows chat (ACCEPTED, PENDING_APPROVAL, DISPUTED), OR

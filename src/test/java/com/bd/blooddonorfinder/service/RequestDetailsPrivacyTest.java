@@ -13,6 +13,7 @@ import jakarta.validation.Validator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -55,6 +56,15 @@ class RequestDetailsPrivacyTest {
     @Test
     void anyoneElse_seesOnlyTheHospital() {
         assertHidesPatientDetails(viewFor(UUID.randomUUID()));
+    }
+
+    @Test
+    void neededTime_isForEveryoneWhoSeesTheRequest() {
+        Instant neededBy = Instant.parse("2030-01-05T10:00:00Z");
+        request.setNeededBy(neededBy);
+
+        assertEquals(neededBy, viewFor(requester.getId()).neededBy());
+        assertEquals(neededBy, viewFor(UUID.randomUUID()).neededBy());
     }
 
     @Test
