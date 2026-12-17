@@ -44,10 +44,11 @@ public class UserRegisteredEvent extends BaseEvent {
         UserRegisteredEvent event = new UserRegisteredEvent();
         event.setUserId(user.getId());
         event.setUsername(user.publicName());
-        event.setEmailTokenId(user.getEmailToken().getId().toString());
-        event.setPhoneTokenId(user.getPhoneToken().getId().toString());
+        // Whoever signed up with Google has no phone number or blood group at first
+        event.setEmailTokenId(user.getEmailToken() != null ? user.getEmailToken().getId().toString() : null);
+        event.setPhoneTokenId(user.getPhoneToken() != null ? user.getPhoneToken().getId().toString() : null);
         //event.setRole(user.getRole().name()!= null ? user.getRole().name() : "reg_user");
-        event.setBloodGroup(user.getBloodGroup().name());
+        event.setBloodGroup(user.getBloodGroup() != null ? user.getBloodGroup().name() : null);
         event.setIsVerified(user.getIsVerified());
         event.setIsAvailable(user.getIsAvailable() != null ? user.getIsAvailable() : true);
         event.setImgUrl(user.getImageUrl());

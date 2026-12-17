@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.user.application.service.AccountCommitments;
 import com.bd.blooddonorfinder.modules.auth.application.service.auth.TokenStorageService;
 import com.bd.blooddonorfinder.modules.auth.domain.model.PiiToken;
 import com.bd.blooddonorfinder.modules.chat.domain.repository.ChatRepository;
@@ -83,8 +84,9 @@ class AccountDeletionServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new AccountDeletionService(userRepository, bloodRequestRepository, donorAcceptanceRepository,
-                bloodRequestService, invitationRepository, chatRepository,
+        service = new AccountDeletionService(userRepository,
+                new AccountCommitments(bloodRequestRepository, donorAcceptanceRepository, bloodRequestService,
+                        invitationRepository, chatRepository),
                 new UserAnonymizer(userRepository, userDataEraser), tokenStorageService,
                 elasticSearchIndexService, donorGeoRedisService, storage, auditService);
         user.setId(userId);

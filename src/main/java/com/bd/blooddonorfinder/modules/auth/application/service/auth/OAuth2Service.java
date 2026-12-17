@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.auth.application.service.auth;
 
+import com.bd.blooddonorfinder.modules.user.application.service.SuspensionCheck;
 import com.bd.blooddonorfinder.modules.auth.application.dto.AuthResponse;
 import com.bd.blooddonorfinder.modules.auth.application.dto.GoogleLoginRequest;
 import com.bd.blooddonorfinder.modules.auth.domain.model.DeviceType;
@@ -53,6 +54,7 @@ public class OAuth2Service {
     private final AuditService auditService;
     private final GenericKafkaEventProducer eventProducer;
     private final PiiTokenizer piiTokenizer;
+    private final SuspensionCheck suspensionCheck;
 
     @Value("${oauth2.google.client-id}")
     private String googleClientId;
@@ -129,6 +131,8 @@ public class OAuth2Service {
                 log.info("Created new user via OAuth2: userId={}, provider=GOOGLE, email={}",
                         newUser.getId(), email);
             }
+
+            suspensionCheck.requireNotSuspended(user);
 
             // Generate JWT tokens
             UserPrincipal principal = userDetailsService.buildPrincipal(user);

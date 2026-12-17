@@ -1,5 +1,9 @@
 package com.bd.blooddonorfinder.service.auth;
 
+import com.bd.blooddonorfinder.shared.security.exception.InvalidJwtTokenException;
+import com.bd.blooddonorfinder.modules.user.domain.repository.AccountSuspensionRepository;
+import com.bd.blooddonorfinder.modules.user.domain.model.AccountSuspension;
+import com.bd.blooddonorfinder.modules.user.application.service.SuspensionCheck;
 import com.bd.blooddonorfinder.modules.auth.application.dto.ResendOtpRequest;
 import com.bd.blooddonorfinder.modules.auth.application.dto.VerifyOtpRequest;
 import com.bd.blooddonorfinder.modules.auth.application.service.OtpService;
@@ -83,6 +87,8 @@ class SondhanAuthServiceTest {
     private AuthFailureRateLimiter authFailureRateLimiter;
     @Mock
     private RegistrationService registrationService;
+    @Mock
+    private AccountSuspensionRepository suspensionRepository;
 
     private SondhanAuthService authService;
     private SondhanClientContext clientContext;
@@ -100,7 +106,8 @@ class SondhanAuthServiceTest {
                 tokenProvider,
                 tokenStorageService,
                 authFailureRateLimiter,
-                registrationService);
+                registrationService,
+                new SuspensionCheck(suspensionRepository));
         clientContext = SondhanClientContext.builder()
                 .ipAddress(IP)
                 .userAgent(USER_AGENT)
@@ -126,6 +133,43 @@ class SondhanAuthServiceTest {
         assertNotNull(response.getSuccess());
         assertEquals(tokenResponse, response.getSuccess().getData().getTokenResponse());
         verify(auditService).log(AuditEvent.LOGIN, user.getId(), IP, USER_AGENT, "{\"success\":true}");
+    }
+
+    @Test
+    void login_tellsSuspendedPeopleWhyButOnlyWithTheRightPassword() {
+        User user = activeUser();
+        user.setSuspended(true);
+        when(userService.findByIdentifier("john@example.com", LoginIdentifierType.EMAIL)).thenReturn(user);
+        when(suspensionRepository.findByUserIdAndLiftedAtIsNull(user.getId()))
+                .thenReturn(Optional.of(AccountSuspension.start(user, new User(), "Asked donors for money")));
+
+        when(passwordEncoder.matches(RAW_PASSWORD, ENCODED_PASSWORD)).thenReturn(false);
+        assertThrows(BadCredentialsException.class,
+                () -> authService.login(loginRequest("john@example.com"), clientContext));
+
+        when(passwordEncoder.matches(RAW_PASSWORD, ENCODED_PASSWORD)).thenReturn(true);
+        AuthException refused = assertThrows(AuthException.class,
+                () -> authService.login(loginRequest("john@example.com"), clientContext));
+        assertEquals(ErrorCode.ACCOUNT_SUSPENDED, refused.getErrorCode());
+        assertEquals("Your account is suspended. Reason: Asked donors for money", refused.getMessage());
+        verifyNoInteractions(tokenProvider);
+    }
+
+    @Test
+    void refresh_endsTheSessionOfSuspendedPeople() throws Exception {
+        User user = activeUser();
+        user.setSuspended(true);
+        Claims claims = org.mockito.Mockito.mock(Claims.class);
+        when(tokenProvider.parseAndValidateClaims("refresh")).thenReturn(claims);
+        when(tokenProvider.getTokenType(claims)).thenReturn(TokenType.REFRESH_TOKEN);
+        when(tokenProvider.getTokenId(claims)).thenReturn("jti");
+        when(tokenProvider.getUserId(claims)).thenReturn(user.getId());
+        when(tokenStorageService.consumeRefreshToken("jti")).thenReturn(true);
+        when(userService.getUserWithRolePermissions(user.getId())).thenReturn(user);
+
+        assertThrows(InvalidJwtTokenException.class, () -> authService.refresh("refresh", clientContext));
+        verify(tokenStorageService).revokeAllTokensForUser(user.getId().toString());
+        verify(tokenProvider, never()).getTokenPair(any());
     }
 
     @Test

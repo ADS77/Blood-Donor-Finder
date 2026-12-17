@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.auth.application.service.auth;
 
+import com.bd.blooddonorfinder.modules.user.application.service.SuspensionCheck;
 import com.bd.blooddonorfinder.shared.exception.*;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
@@ -58,6 +59,7 @@ public class SondhanAuthService implements AuthService {
     private final TokenStorageService tokenStorageService;
     private final AuthFailureRateLimiter authFailureRateLimiter;
     private final RegistrationService registrationService;
+    private final SuspensionCheck suspensionCheck;
 
     /**
      * A valid BCrypt hash used to keep the response time of "unknown user"
@@ -75,7 +77,8 @@ public class SondhanAuthService implements AuthService {
                               JwtTokenProvider tokenProvider,
                               TokenStorageService tokenStorageService,
                               AuthFailureRateLimiter authFailureRateLimiter,
-                              RegistrationService registrationService) {
+                              RegistrationService registrationService,
+                              SuspensionCheck suspensionCheck) {
         this.userService = userService;
         this.passwordEncoder = passwordEncoder;
         this.userDetailsService = userDetailsService;
@@ -86,6 +89,7 @@ public class SondhanAuthService implements AuthService {
         this.tokenStorageService = tokenStorageService;
         this.authFailureRateLimiter = authFailureRateLimiter;
         this.registrationService = registrationService;
+        this.suspensionCheck = suspensionCheck;
         this.dummyPasswordHash = passwordEncoder.encode("dummy-" + UUID.randomUUID());
     }
 
@@ -383,6 +387,7 @@ public class SondhanAuthService implements AuthService {
                     "{\"success\":false,\"reason\":\"USER_NOT_VERIFIED\"}");
             throw new UserNotVerifiedException(user.getId(), "User is not verified");
         }
+        suspensionCheck.requireNotSuspended(user);
         if (!isAccountActive(user)) {
             auditService.log(AuditEvent.LOGIN, user.getId(),
                     clientContext.getIpAddress(), clientContext.getUserAgent(),
@@ -392,7 +397,7 @@ public class SondhanAuthService implements AuthService {
     }
 
     private boolean isAccountActive(User user) {
-        return user.isEnabled() && user.isActive();
+        return user.isEnabled() && user.isActive() && !user.isSuspended();
     }
 
     private UUID revokeToken(String tokenString) {

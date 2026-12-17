@@ -82,6 +82,11 @@ public class User {
     @Column(name = "is_active", nullable = false)
     private boolean isActive;
 
+    /** Set by an admin. The account still exists, but its owner can't sign in and nobody finds them. */
+    @Column(nullable = false)
+    @JsonIgnore
+    private boolean suspended;
+
     @Column(name = "failed_otp_attempts", nullable = false)
     @JsonIgnore
     private int failedOtpAttempts;
@@ -190,7 +195,7 @@ public class User {
 
     /** Off: absent from donor search, alerts and invitations. */
     public boolean canBeFound() {
-        return allows(PrivacySettingsDto.DISCOVERABLE);
+        return !suspended && allows(PrivacySettingsDto.DISCOVERABLE);
     }
 
     public boolean showsName() {

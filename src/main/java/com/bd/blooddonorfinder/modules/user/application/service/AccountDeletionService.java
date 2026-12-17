@@ -1,16 +1,8 @@
 package com.bd.blooddonorfinder.modules.user.application.service;
 
 import com.bd.blooddonorfinder.modules.auth.application.service.auth.TokenStorageService;
-import com.bd.blooddonorfinder.modules.chat.domain.repository.ChatRepository;
 import com.bd.blooddonorfinder.modules.geosearch.application.service.es.ElasticSearchIndexService;
 import com.bd.blooddonorfinder.modules.geosearch.application.service.geo.DonorGeoRedisService;
-import com.bd.blooddonorfinder.modules.request.application.service.BloodRequestService;
-import com.bd.blooddonorfinder.modules.request.domain.model.AcceptanceStatus;
-import com.bd.blooddonorfinder.modules.request.domain.model.BloodRequest;
-import com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus;
-import com.bd.blooddonorfinder.modules.request.domain.repository.BloodRequestRepository;
-import com.bd.blooddonorfinder.modules.request.domain.repository.DonorAcceptanceRepository;
-import com.bd.blooddonorfinder.modules.request.domain.repository.InvitationRepository;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.modules.user.domain.repository.UserRepository;
 import com.bd.blooddonorfinder.shared.exception.InvalidOperationException;
@@ -25,7 +17,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -38,17 +29,9 @@ import java.util.UUID;
 public class AccountDeletionService {
 
     private static final String WITHDRAWAL_REASON = "The donor deleted their account";
-    private static final Set<RequestStatus> UNDER_REVIEW =
-            Set.of(RequestStatus.PENDING_APPROVAL, RequestStatus.DISPUTED);
-    private static final Set<RequestStatus> CANCELLABLE =
-            Set.of(RequestStatus.PENDING, RequestStatus.ACCEPTED);
 
     private final UserRepository userRepository;
-    private final BloodRequestRepository bloodRequestRepository;
-    private final DonorAcceptanceRepository donorAcceptanceRepository;
-    private final BloodRequestService bloodRequestService;
-    private final InvitationRepository invitationRepository;
-    private final ChatRepository chatRepository;
+    private final AccountCommitments accountCommitments;
     private final UserAnonymizer userAnonymizer;
     private final TokenStorageService tokenStorageService;
     private final ElasticSearchIndexService elasticSearchIndexService;
@@ -62,41 +45,16 @@ public class AccountDeletionService {
         User user = userRepository.findByIdForUpdate(userId)
                 .filter(User::isActive)
                 .orElseThrow(() -> new UserNotFoundException("User not found"));
-        List<BloodRequest> acceptedRequests = findRequestsWaitingForDonor(userId);
-        requireNoDonationUnderReview(userId, acceptedRequests);
-
-        // The normal cancel and withdraw paths, so the other side is told
-        acceptedRequests.forEach(request ->
-                bloodRequestService.withdrawAcceptance(request.getId(), userId, WITHDRAWAL_REASON));
-        bloodRequestRepository.findIdsByRequesterAndStatusIn(userId, CANCELLABLE)
-                .forEach(requestId -> bloodRequestService.cancelRequest(userId, requestId));
-        invitationRepository.cancelAllPendingForUser(userId);
-        chatRepository.closeAllChatsForUser(userId);
+        // Deleting now would cost the donor the credit for a donation already made
+        if (accountCommitments.hasDonationUnderReview(userId)) {
+            throw new InvalidOperationException(
+                    "A donation is still waiting to be confirmed. You can delete your account once that is settled.");
+        }
+        accountCommitments.release(userId, WITHDRAWAL_REASON);
 
         List<UserDataEraser.StoredFile> files = userAnonymizer.anonymize(user);
 
         AfterCommit.run(() -> finish(userId, files, ipAddress, userAgent));
-    }
-
-    private List<BloodRequest> findRequestsWaitingForDonor(UUID userId) {
-        return donorAcceptanceRepository
-                .findByDonorIdAndStatusOrderByAcceptedAtDesc(userId, AcceptanceStatus.ACTIVE).stream()
-                .map(acceptance -> acceptance.getRequest())
-                .filter(request -> !request.getStatus().isTerminal())
-                .toList();
-    }
-
-    /** Deleting now would cost the donor the credit for a donation already made. */
-    private void requireNoDonationUnderReview(UUID userId, List<BloodRequest> acceptedRequests) {
-        boolean asRequester = bloodRequestRepository.countByRequester_IdAndStatusIn(userId, UNDER_REVIEW) > 0;
-        boolean asDonor = acceptedRequests.stream()
-                .filter(request -> UNDER_REVIEW.contains(request.getStatus()))
-                .anyMatch(request -> request.getAcceptedDonor() != null
-                        && userId.equals(request.getAcceptedDonor().getId()));
-        if (asRequester || asDonor) {
-            throw new InvalidOperationException(
-                    "A donation is still waiting to be confirmed. You can delete your account once that is settled.");
-        }
     }
 
     /** The account is gone by now, so one failing system must not keep the others from being cleaned up. */

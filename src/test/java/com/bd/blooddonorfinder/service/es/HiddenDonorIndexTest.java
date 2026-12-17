@@ -138,6 +138,21 @@ class HiddenDonorIndexTest {
     }
 
     @Test
+    void comingBack_worksWithoutAPhoneNumberButNotWithoutABloodGroup() {
+        when(elasticsearch.update(any(UpdateQuery.class), any(IndexCoordinates.class)))
+                .thenThrow(new ResourceNotFoundException("missing"));
+        User donor = donor();
+        donor.setPhoneToken(null);
+
+        service.partialUpdateProfile(donor);
+        verify(documents).save(any());
+
+        donor.setBloodGroup(null);
+        service.partialUpdateProfile(donor);
+        verify(documents).save(any());
+    }
+
+    @Test
     void donation_isIgnoredForADonorWhoIsNotInSearch() {
         when(elasticsearch.update(any(UpdateQuery.class), any(IndexCoordinates.class)))
                 .thenThrow(new ResourceNotFoundException("missing"));

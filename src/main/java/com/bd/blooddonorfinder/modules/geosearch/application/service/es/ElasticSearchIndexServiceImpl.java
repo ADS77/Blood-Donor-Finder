@@ -172,6 +172,10 @@ public class ElasticSearchIndexServiceImpl implements ElasticSearchIndexService{
         try {
             elasticsearchOperations.update(updateQuery, IndexCoordinates.of(ElasticIndexes.REGISTERED_DONORS_INDEX));
         } catch (org.springframework.data.elasticsearch.ResourceNotFoundException e) {
+            if (!belongsInSearch(user)) {
+                log.debug("No search document for userId={}: not an active donor with a blood group", userId);
+                return;
+            }
             // The rebuilt document is read from the database, so it has the new values
             log.warn("Elastic doc missing for userId={} during profile update — healing from the database", userId);
             indexDonorFromDatabase(userId);
@@ -197,9 +201,9 @@ public class ElasticSearchIndexServiceImpl implements ElasticSearchIndexService{
         return time == null ? null : time.format(INDEX_TIME);
     }
 
-    /** Unconfirmed, deleted and hidden accounts stay out of the index. */
+    /** Unconfirmed, deleted, hidden and suspended accounts stay out of the index, and so do people without a blood group. */
     private static boolean belongsInSearch(User user) {
-        return user.isActive() && user.canBeFound();
+        return user.isActive() && user.canBeFound() && user.getBloodGroup() != null;
     }
 
     @Override

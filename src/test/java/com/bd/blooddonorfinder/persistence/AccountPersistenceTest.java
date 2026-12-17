@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.persistence;
 
+import com.bd.blooddonorfinder.modules.user.domain.repository.AccountSuspensionRepository;
+import com.bd.blooddonorfinder.modules.user.domain.model.AccountSuspension;
 import com.bd.blooddonorfinder.modules.donation.domain.model.donation.DonationRecord;
 import com.bd.blooddonorfinder.modules.donation.domain.model.donation.DonationRating;
 import com.bd.blooddonorfinder.modules.donation.domain.repository.DonationRatingRepository;
@@ -72,6 +74,8 @@ class AccountPersistenceTest {
     @Autowired
     private UserBlockRepository blocks;
     @Autowired
+    private AccountSuspensionRepository suspensions;
+    @Autowired
     private UserDataEraser eraser;
     @Autowired
     private UserAnonymizer anonymizer;
@@ -122,6 +126,27 @@ class AccountPersistenceTest {
         entityManager.clear();
         assertNull(requests.findById(request.getId()).orElseThrow().getPatientName());
         assertEquals(0, count("user_block WHERE blocked_user_id = ?", user.getId()));
+    }
+
+    @Test
+    void suspension_isKeptAfterItIsLiftedAndErasedWithTheAccount() {
+        User admin = persistedUser(null);
+        AccountSuspension first = suspensions.saveAndFlush(AccountSuspension.start(user, admin, "Spam"));
+        first.lift(admin, "Was a mistake");
+        suspensions.saveAndFlush(first);
+        AccountSuspension second = suspensions.saveAndFlush(AccountSuspension.start(user, admin, "Spam again"));
+        entityManager.clear();
+
+        assertEquals(second.getId(), suspensions.findByUserIdAndLiftedAtIsNull(user.getId()).orElseThrow().getId());
+        assertEquals(List.of(second.getId(), first.getId()),
+                suspensions.findByUserIdOrderBySuspendedAtDesc(user.getId()).stream()
+                        .map(AccountSuspension::getId).toList());
+        assertEquals(List.of(second.getId()),
+                suspensions.findByLiftedAtIsNullOrderBySuspendedAtDesc(PageRequest.of(0, 5)).stream()
+                        .map(AccountSuspension::getId).toList());
+
+        eraser.erase(user.getId());
+        assertEquals(0, count("account_suspension WHERE user_id = ?", user.getId()));
     }
 
     @Test
