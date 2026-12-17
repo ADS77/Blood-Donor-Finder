@@ -2,11 +2,11 @@ package com.bd.blooddonorfinder.persistence;
 
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import com.bd.blooddonorfinder.modules.user.application.service.UserService;
-import com.bd.blooddonorfinder.modules.donation.application.dto.RepeatedPairDto;
-import com.bd.blooddonorfinder.modules.donation.application.service.RepeatedPairService;
-import com.bd.blooddonorfinder.modules.reward.application.service.RewardCorrectionService;
-import com.bd.blooddonorfinder.modules.reward.application.dto.RewardLedgerEntryDto;
-import com.bd.blooddonorfinder.modules.reward.application.dto.RewardCorrection;
+import com.bd.blooddonorfinder.modules.admin.application.dto.RepeatedPairDto;
+import com.bd.blooddonorfinder.modules.admin.application.service.RepeatedPairService;
+import com.bd.blooddonorfinder.modules.admin.application.service.RewardCorrectionService;
+import com.bd.blooddonorfinder.modules.admin.application.dto.RewardLedgerEntryDto;
+import com.bd.blooddonorfinder.modules.admin.application.dto.RewardCorrection;
 import java.util.EnumSet;
 import java.util.Map;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
@@ -26,9 +26,9 @@ import com.bd.blooddonorfinder.modules.reward.application.service.RequestRewards
 import com.bd.blooddonorfinder.modules.reward.application.service.RewardEngine;
 import com.bd.blooddonorfinder.modules.reward.application.service.RewardEvents;
 import com.bd.blooddonorfinder.modules.reward.application.service.RewardQueryService;
-import com.bd.blooddonorfinder.modules.reward.application.service.RewardRuleService;
+import com.bd.blooddonorfinder.modules.admin.application.service.RewardRuleService;
 import com.bd.blooddonorfinder.modules.reward.application.dto.RewardEntryDto;
-import com.bd.blooddonorfinder.modules.reward.application.dto.RewardRuleUpdate;
+import com.bd.blooddonorfinder.modules.admin.application.dto.RewardRuleUpdate;
 import com.bd.blooddonorfinder.modules.reward.domain.model.RewardCode;
 import com.bd.blooddonorfinder.modules.reward.domain.model.RewardEventType;
 import com.bd.blooddonorfinder.modules.user.application.service.UserDataEraser;

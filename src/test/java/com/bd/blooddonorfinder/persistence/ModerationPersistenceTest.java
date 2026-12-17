@@ -3,14 +3,14 @@ package com.bd.blooddonorfinder.persistence;
 import com.bd.blooddonorfinder.modules.chat.domain.model.ChatReport;
 import com.bd.blooddonorfinder.modules.chat.domain.model.ReportReason;
 import com.bd.blooddonorfinder.modules.chat.domain.model.chat.Chat;
-import com.bd.blooddonorfinder.modules.donation.application.dto.DisputeDto;
-import com.bd.blooddonorfinder.modules.donation.application.service.DisputeService;
+import com.bd.blooddonorfinder.modules.admin.application.dto.DisputeDto;
+import com.bd.blooddonorfinder.modules.admin.application.service.DisputeReviewService;
 import com.bd.blooddonorfinder.modules.request.domain.model.BloodRequest;
 import com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus;
 import com.bd.blooddonorfinder.modules.request.domain.model.RequestUrgency;
-import com.bd.blooddonorfinder.modules.trust.application.dto.ReportReviewDto;
-import com.bd.blooddonorfinder.modules.trust.application.dto.ReportSource;
-import com.bd.blooddonorfinder.modules.trust.application.service.ReportReviewService;
+import com.bd.blooddonorfinder.modules.admin.application.dto.ReportReviewDto;
+import com.bd.blooddonorfinder.modules.admin.application.dto.ReportSource;
+import com.bd.blooddonorfinder.modules.admin.application.service.ReportReviewService;
 import com.bd.blooddonorfinder.modules.trust.domain.model.Report;
 import com.bd.blooddonorfinder.modules.trust.domain.model.ReportCategory;
 import com.bd.blooddonorfinder.modules.trust.domain.model.ReportEntityType;
@@ -40,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** What admins see of disputes and reports, against the real schema. */
 @EnabledIfEnvironmentVariable(named = "TEST_DB_URL", matches = "jdbc:postgresql:.+")
 @DataJpaTest
-@Import({DisputeService.class, ReportReviewService.class})
+@Import({DisputeReviewService.class, ReportReviewService.class})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @TestPropertySource(properties = {
         "spring.datasource.url=${TEST_DB_URL}",
@@ -52,7 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ModerationPersistenceTest {
 
     @Autowired
-    private DisputeService disputes;
+    private DisputeReviewService disputes;
     @Autowired
     private ReportReviewService reports;
     @Autowired

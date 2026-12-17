@@ -1,7 +1,5 @@
 package com.bd.blooddonorfinder.modules.donation.application.service;
 
-import org.springframework.data.domain.PageRequest;
-import com.bd.blooddonorfinder.modules.donation.application.dto.DisputeDto;
 import com.bd.blooddonorfinder.shared.exception.ResourceNotFoundException;
 import com.bd.blooddonorfinder.shared.exception.InvalidOperationException;
 import com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus;
@@ -27,17 +25,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class DisputeService {
 
-    private static final int MAX_OPEN = 100;
-
     private final DisputeClarificationRepository clarificationRepository;
     private final BloodRequestRepository requestRepository;
     private final UserRepository userRepository;
-
-    /** Donations an admin has to decide about, longest waiting first. */
-    @Transactional(readOnly = true)
-    public List<DisputeDto> findOpen() {
-        return requestRepository.findDisputed(PageRequest.of(0, MAX_OPEN)).stream().map(DisputeDto::of).toList();
-    }
 
     /** The author's role follows from the request itself, never from the client. */
     @Transactional
