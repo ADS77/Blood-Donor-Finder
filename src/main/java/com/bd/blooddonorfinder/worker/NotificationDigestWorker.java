@@ -150,6 +150,7 @@ public class NotificationDigestWorker {
             case DONATION_DISPUTED -> "The requester reported an issue with the donation completion — please resolve it in the app.";
             case RATING_RECEIVED -> "You received a rating for a donation: " + str(payload, "stars", "–") + " of 5 stars.";
             case POINTS_EARNED -> "You earned " + str(payload, "points", "new") + " points.";
+            case BADGE_EARNED -> "You earned: " + str(payload, "badges", "a new badge") + ".";
             case URGENT_REQUEST_ALERT -> "URGENT: " + (payload.get("bloodGroup") != null
                     ? payload.get("bloodGroup") + " blood needed" : "blood needed")
                     + " near you — open the app to respond.";

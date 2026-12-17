@@ -24,6 +24,8 @@ public enum NotificationType {
     RATING_RECEIVED,
     /** Points for one or more recent actions. */
     POINTS_EARNED,
+    /** One or more new badges, see "badges" and "count" in the payload. */
+    BADGE_EARNED,
     /** Broadcast to nearby donors when an urgent request goes unanswered. */
     URGENT_REQUEST_ALERT,
     /** Admin approved or rejected a document, see the "decision" in the payload. */

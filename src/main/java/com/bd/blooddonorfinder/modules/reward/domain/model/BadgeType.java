@@ -1,8 +1,9 @@
-package com.bd.blooddonorfinder.modules.trust.domain.model;
+package com.bd.blooddonorfinder.modules.reward.domain.model;
 
 public enum BadgeType {
     VERIFIED_USER,
     VERIFIED_DONOR,
+    FIRST_DONATION,
     FREQUENT_DONOR,
     LIFE_SAVER,
     HERO_DONOR,

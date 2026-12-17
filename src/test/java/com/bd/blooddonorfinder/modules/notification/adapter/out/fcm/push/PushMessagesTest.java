@@ -32,6 +32,15 @@ class PushMessagesTest {
     }
 
     @Test
+    void badges_areNamedAndCounted() {
+        Map<String, Object> payload = Map.of("badges", "First Donation, Reliable", "count", 2);
+
+        assertEquals("You earned 2 badges 🏅", PushMessages.title(NotificationType.BADGE_EARNED, payload));
+        assertEquals("First Donation, Reliable", PushMessages.body(NotificationType.BADGE_EARNED, payload));
+        assertEquals("You earned a badge 🏅", PushMessages.title(NotificationType.BADGE_EARNED, Map.of("count", 1)));
+    }
+
+    @Test
     void routineRequest_isNotCalledUrgent() {
         Map<String, Object> payload = Map.of("bloodGroup", "O_POSITIVE", "urgency", "ROUTINE", "distanceKm", 4);
 

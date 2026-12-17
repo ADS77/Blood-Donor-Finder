@@ -41,12 +41,35 @@ public interface RewardEntryRepository extends JpaRepository<RewardEntry, UUID> 
     @Query(value = """
            INSERT INTO reward_account (user_id, points) VALUES (:userId, :points)
            ON CONFLICT (user_id) DO UPDATE
-               SET points = reward_account.points + EXCLUDED.points, updated_at = NOW()
+               SET points = reward_account.points + EXCLUDED.points, updated_at = NOW(), badges_due = TRUE
            """, nativeQuery = true)
     void addToAccount(@Param("userId") UUID userId, @Param("points") int points);
 
     @Query(value = "SELECT points FROM reward_account WHERE user_id = :userId", nativeQuery = true)
     Optional<Long> findPoints(@Param("userId") UUID userId);
+
+    /** Leaves out entries an admin reversed. */
+    @Query("""
+           SELECT new com.bd.blooddonorfinder.modules.reward.domain.repository.RewardCount(e.code, COUNT(e))
+           FROM RewardEntry e
+           WHERE e.userId = :userId AND NOT EXISTS (
+               SELECT 1 FROM RewardEntry r
+               WHERE r.userId = e.userId AND r.sourceId = e.id
+                 AND r.code = com.bd.blooddonorfinder.modules.reward.domain.model.RewardCode.REVERSED)
+           GROUP BY e.code
+           """)
+    List<RewardCount> countByCode(@Param("userId") UUID userId);
+
+    /** People whose points changed since their badges were checked. */
+    @Query(value = "SELECT user_id FROM reward_account WHERE badges_due ORDER BY updated_at LIMIT :limit",
+            nativeQuery = true)
+    List<UUID> findBadgesDue(@Param("limit") int limit);
+
+    /** Locks the total, so points that arrive meanwhile ask for another check. */
+    @Modifying
+    @Query(value = "UPDATE reward_account SET badges_due = FALSE WHERE user_id = :userId AND badges_due",
+            nativeQuery = true)
+    int claimBadgeCheck(@Param("userId") UUID userId);
 
     Page<RewardEntry> findByUserIdOrderByCreatedAtDescIdDesc(UUID userId, Pageable pageable);
 

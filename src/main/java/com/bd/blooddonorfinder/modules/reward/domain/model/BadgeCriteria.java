@@ -1,4 +1,4 @@
-package com.bd.blooddonorfinder.modules.trust.domain.model;
+package com.bd.blooddonorfinder.modules.reward.domain.model;
 
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;

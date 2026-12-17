@@ -1,4 +1,4 @@
-package com.bd.blooddonorfinder.modules.trust.domain.model;
+package com.bd.blooddonorfinder.modules.reward.domain.model;
 
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import jakarta.persistence.*;
@@ -41,7 +41,7 @@ public class UserBadge {
     @JoinColumn(name = "awarded_by")
     private User awardedBy;
 
-    @Column(name = "awarded_at", nullable = false, updatable = false)
+    @Column(name = "awarded_at", nullable = false)
     private Instant awardedAt = Instant.now();
 
     @Column(name = "is_active", nullable = false)
@@ -68,6 +68,15 @@ public class UserBadge {
         this.revokedBy = admin;
         this.revokedAt = Instant.now();
         this.revokedReason = reason;
+    }
+
+    /** The person meets the conditions again. */
+    public void restore() {
+        this.isActive = true;
+        this.awardedAt = Instant.now();
+        this.revokedBy = null;
+        this.revokedAt = null;
+        this.revokedReason = null;
     }
 
     public static UserBadge award(User user, BadgeType badgeType, String reason, User awardedBy) {

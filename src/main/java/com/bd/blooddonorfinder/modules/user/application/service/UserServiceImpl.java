@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.user.application.service;
 
+import com.bd.blooddonorfinder.modules.reward.application.service.BadgeService;
 import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.shared.exception.AuthException;
@@ -47,6 +48,7 @@ public class UserServiceImpl implements UserService{
     private final BlockService blockService;
     private final DonationGap donationGap;
     private final DonorCommitments donorCommitments;
+    private final BadgeService badgeService;
 
     public UserServiceImpl(UserRepository userRepository,
                            GenericKafkaEventProducer eventProducer,
@@ -55,7 +57,8 @@ public class UserServiceImpl implements UserService{
                            RoleRepository roleRepository,
                            BlockService blockService,
                            DonationGap donationGap,
-                           DonorCommitments donorCommitments) {
+                           DonorCommitments donorCommitments,
+                           BadgeService badgeService) {
         this.userRepository = userRepository;
         this.eventProducer = eventProducer;
         this.passwordEncoder = passwordEncoder;
@@ -64,6 +67,7 @@ public class UserServiceImpl implements UserService{
         this.blockService = blockService;
         this.donationGap = donationGap;
         this.donorCommitments = donorCommitments;
+        this.badgeService = badgeService;
     }
 
     private final String ROLE_DEFAULT = AppPermissions.ROLE_DONOR;
@@ -103,7 +107,7 @@ public class UserServiceImpl implements UserService{
                 .filter(user -> user.getRoles() != null && user.getRoles().stream()
                         .anyMatch(role -> AppPermissions.ROLE_DONOR.equals(role.getName())))
                 .orElseThrow(() -> new UserNotFoundException("Donor not found"));
-        return DonorDetailDto.from(donor);
+        return DonorDetailDto.from(donor, badgeService.titles(donorId));
     }
 
     private boolean canBeAsked(User donor) {

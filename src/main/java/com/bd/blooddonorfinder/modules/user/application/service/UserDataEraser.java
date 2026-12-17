@@ -32,6 +32,7 @@ public class UserDataEraser {
             "DELETE FROM self_reported_donation WHERE user_id = ?",
             "DELETE FROM reward_entry WHERE user_id = ?",
             "DELETE FROM reward_account WHERE user_id = ?",
+            "DELETE FROM user_badge WHERE user_id = ?",
             "DELETE FROM account_suspension WHERE user_id = ?",
             "DELETE FROM organization_follow WHERE user_id = ?",
             "DELETE FROM data_export_request WHERE user_id = ?");

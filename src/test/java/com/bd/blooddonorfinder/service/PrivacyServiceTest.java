@@ -16,6 +16,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Map;
 import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -76,7 +77,9 @@ class PrivacyServiceTest {
     void update_ofTheDonationCountDoesNotTouchSearch() {
         service.updateSettings(user.getId(), new PrivacySettingsDto(null, null, false));
 
-        assertNull(DonorDetailDto.from(user).totalDonations());
+        DonorDetailDto detail = DonorDetailDto.from(user, List.of("Frequent Donor"));
+        assertNull(detail.totalDonations());
+        assertEquals(List.of(), detail.badges(), "they would give the count away");
         verifyNoInteractions(elasticSearchIndexService);
     }
 
@@ -93,7 +96,7 @@ class PrivacyServiceTest {
     void hiddenName_isReplacedByAStableNumberAndHidesThePhoto() {
         service.updateSettings(user.getId(), new PrivacySettingsDto(null, false, null));
 
-        DonorDetailDto detail = DonorDetailDto.from(user);
+        DonorDetailDto detail = DonorDetailDto.from(user, List.of());
         assertTrue(detail.name().matches("Donor #\\d{4}"));
         assertEquals(user.publicName(), detail.name());
         assertNull(detail.imageUrl());

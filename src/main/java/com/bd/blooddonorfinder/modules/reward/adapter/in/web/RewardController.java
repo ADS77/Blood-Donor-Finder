@@ -1,7 +1,9 @@
 package com.bd.blooddonorfinder.modules.reward.adapter.in.web;
 
+import com.bd.blooddonorfinder.modules.reward.application.dto.BadgeDto;
 import com.bd.blooddonorfinder.modules.reward.application.dto.RewardEntryDto;
 import com.bd.blooddonorfinder.modules.reward.application.dto.RewardSummaryDto;
+import com.bd.blooddonorfinder.modules.reward.application.service.BadgeService;
 import com.bd.blooddonorfinder.modules.reward.application.service.RewardQueryService;
 import com.bd.blooddonorfinder.payload.response.PageResponse;
 import com.bd.blooddonorfinder.payload.response.RestApiResponse;
@@ -19,6 +21,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 /** The caller's own points. There is no way to see somebody else's. */
 @RestController
 @RequestMapping("/api/rewards/me")
@@ -27,11 +31,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class RewardController {
 
     private final RewardQueryService rewardQueryService;
+    private final BadgeService badgeService;
 
     @GetMapping
     public ResponseEntity<RestApiResponse<RewardSummaryDto>> summary(@AuthenticationPrincipal UserPrincipal caller) {
         return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK,
                 rewardQueryService.summary(caller.getId())));
+    }
+
+    /** All badges, earned or not. */
+    @GetMapping("/badges")
+    public ResponseEntity<RestApiResponse<List<BadgeDto>>> badges(@AuthenticationPrincipal UserPrincipal caller) {
+        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK,
+                badgeService.overview(caller.getId())));
     }
 
     /** Newest first. */

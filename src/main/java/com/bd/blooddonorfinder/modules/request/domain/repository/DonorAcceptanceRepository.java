@@ -37,6 +37,8 @@ public interface DonorAcceptanceRepository extends JpaRepository<DonorAcceptance
      */
     long countByRequestIdAndStatus(UUID requestId, AcceptanceStatus status);
 
+    long countByDonorIdAndStatus(UUID donorId, AcceptanceStatus status);
+
     /**
      * Get all acceptances for a request.
      */

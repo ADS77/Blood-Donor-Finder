@@ -4,6 +4,7 @@ import com.bd.blooddonorfinder.shared.domain.GeoLocation;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -15,6 +16,7 @@ import java.util.UUID;
  * is health-related and left out too. The caller's own full profile is served by {@code GET /api/user/me}.
  *
  * @param totalDonations null when the donor keeps the count private
+ * @param badges titles of the earned badges; empty when the donor keeps the count private
  * @param memberSince account creation time, useful as a trust signal
  */
 public record DonorDetailDto(
@@ -27,6 +29,7 @@ public record DonorDetailDto(
         Double rating,
         Long ratingCount,
         Long totalDonations,
+        List<String> badges,
         String city,
         String district,
         String country,
@@ -34,7 +37,7 @@ public record DonorDetailDto(
         LocalDateTime memberSince
 ) {
 
-    public static DonorDetailDto from(User user) {
+    public static DonorDetailDto from(User user, List<String> badges) {
         GeoLocation geo = user.getGeoLocation();
         String name = user.publicName();
         return new DonorDetailDto(
@@ -47,6 +50,7 @@ public record DonorDetailDto(
                 user.getRating(),
                 user.getRatingCount(),
                 user.showsDonationCount() ? user.getTotalDonations() : null,
+                user.showsDonationCount() ? badges : List.of(),
                 geo != null ? geo.getCity() : null,
                 geo != null ? geo.getDistrict() : null,
                 geo != null ? geo.getCountry() : null,

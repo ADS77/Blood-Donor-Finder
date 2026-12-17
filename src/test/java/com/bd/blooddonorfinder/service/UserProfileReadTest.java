@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.reward.application.service.BadgeService;
 import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
 import java.time.LocalDateTime;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
@@ -64,12 +65,16 @@ class UserProfileReadTest {
     @Mock
     private DonorCommitments donorCommitments;
 
+    @Mock
+    private BadgeService badgeService;
+
     private UserServiceImpl service;
 
     @BeforeEach
     void setUp() {
         service = new UserServiceImpl(userRepository, eventProducer, passwordEncoder,
-                piiTokenizer, roleRepository, blockService, new DonationGap(90), donorCommitments);
+                piiTokenizer, roleRepository, blockService, new DonationGap(90), donorCommitments,
+                badgeService);
     }
 
     @Test
@@ -116,6 +121,8 @@ class UserProfileReadTest {
         donor.setPhoneToken(token(PiiType.PHONE, UUID.randomUUID()));
         when(userRepository.findUserWithRolesAndPermissionsById(donor.getId())).thenReturn(Optional.of(donor));
 
+        when(badgeService.titles(donor.getId())).thenReturn(List.of("Frequent Donor"));
+
         DonorDetailDto detail = service.getDonorDetail(donor.getId(), CALLER_ID);
 
         assertEquals(donor.getId(), detail.id());
@@ -126,6 +133,7 @@ class UserProfileReadTest {
         assertTrue(detail.isVerified());
         assertEquals(4.5, detail.rating());
         assertEquals(9L, detail.totalDonations());
+        assertEquals(List.of("Frequent Donor"), detail.badges());
         // The DTO has no email/phone fields at all — decryption is never even
         // attempted on this path.
         verifyNoInteractions(piiTokenizer);

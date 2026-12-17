@@ -19,6 +19,8 @@ import com.bd.blooddonorfinder.modules.request.domain.model.DonorAcceptance;
 import com.bd.blooddonorfinder.modules.request.domain.model.RequestStatus;
 import com.bd.blooddonorfinder.modules.request.domain.model.RequestUrgency;
 import com.bd.blooddonorfinder.modules.reward.application.service.AccountRewards;
+import com.bd.blooddonorfinder.modules.reward.application.service.BadgeService;
+import com.bd.blooddonorfinder.modules.reward.application.dto.BadgeDto;
 import com.bd.blooddonorfinder.modules.reward.application.service.DonationFactsReader;
 import com.bd.blooddonorfinder.modules.reward.application.service.DonationRewards;
 import com.bd.blooddonorfinder.modules.reward.application.service.RatingRewards;
@@ -64,7 +66,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Import({RewardEngine.class, RewardEvents.class, RewardQueryService.class, RewardRuleService.class,
         DonationFactsReader.class, DonationRewards.class, RatingRewards.class, RequestRewards.class,
         AccountRewards.class, DonationGap.class, UserDataEraser.class, RewardCorrectionService.class,
-        RepeatedPairService.class})
+        RepeatedPairService.class, BadgeService.class})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @TestPropertySource(properties = {
         "spring.datasource.url=${TEST_DB_URL}",
@@ -87,6 +89,8 @@ class RewardPersistenceTest {
     private RewardCorrectionService corrections;
     @Autowired
     private RepeatedPairService repeatedPairs;
+    @Autowired
+    private BadgeService badges;
     @MockitoBean
     private UserService userService;
     @Autowired
@@ -203,6 +207,40 @@ class RewardPersistenceTest {
                 ledger.stream().map(RewardLedgerEntryDto::code).toList());
         assertEquals(List.of(false, true, false), ledger.stream().map(RewardLedgerEntryDto::reversed).toList());
         assertEquals(List.of(false, false, true), ledger.stream().map(RewardLedgerEntryDto::reversible).toList());
+    }
+
+    @Test
+    void badge_followsThePointsIncludingAReversal() {
+        reward(donation(requester, Instant.now(), DonationConfirmation.REQUESTER, Duration.ofDays(2), null));
+        assertTrue(badges.findDue(1000).contains(donor.getId()));
+
+        assertEquals(List.of("First Donation"), badges.update(donor.getId()));
+        entityManager.flush();
+        assertEquals(List.of(), badges.update(donor.getId()), "nothing changed since");
+        assertEquals(List.of("First Donation"), badges.titles(donor.getId()));
+
+        UUID entryId = rewards.completeHistory(donor.getId()).stream()
+                .filter(entry -> "DONATION_CONFIRMED".equals(entry.code())).findFirst().orElseThrow().id();
+        corrections.reverse(UUID.randomUUID(), entryId, "It did not take place");
+        assertEquals(List.of(), badges.update(donor.getId()));
+        entityManager.flush();
+        entityManager.clear();
+
+        assertEquals(List.of(), badges.titles(donor.getId()));
+        assertEquals(List.of("FIRST_DONATION", "FREQUENT_DONOR", "LIFE_SAVER", "HERO_DONOR", "QUICK_RESPONDER",
+                "RELIABLE", "TRUSTED_REQUESTER"), badges.overview(donor.getId()).stream().map(BadgeDto::code).toList());
+    }
+
+    @Test
+    void erasedAccount_losesItsBadges() {
+        reward(donation(requester, Instant.now(), DonationConfirmation.REQUESTER, Duration.ofDays(2), null));
+        badges.update(donor.getId());
+        entityManager.flush();
+
+        eraser.erase(donor.getId());
+        entityManager.clear();
+
+        assertEquals(List.of(), badges.titles(donor.getId()));
     }
 
     @Test

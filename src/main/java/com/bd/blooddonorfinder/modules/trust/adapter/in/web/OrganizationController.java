@@ -2,8 +2,6 @@ package com.bd.blooddonorfinder.modules.trust.adapter.in.web;
 
 import com.bd.blooddonorfinder.modules.trust.application.dto.OrganizationBloodStockDto;
 import com.bd.blooddonorfinder.modules.trust.application.dto.OrganizationDto;
-import com.bd.blooddonorfinder.modules.trust.application.dto.UserBadgeDto;
-import com.bd.blooddonorfinder.modules.trust.application.service.BadgeService;
 import com.bd.blooddonorfinder.modules.trust.application.service.OrganizationService;
 import com.bd.blooddonorfinder.payload.response.RestApiResponse;
 import com.bd.blooddonorfinder.shared.security.UserPrincipal;
@@ -30,7 +28,6 @@ import java.util.UUID;
 public class OrganizationController {
 
     private final OrganizationService organizationService;
-    private final BadgeService badgeService;
 
     @GetMapping("/orgs/{id}")
     @Operation(summary = "Organization profile", description = "Get hospital/blood bank profile details")
@@ -78,14 +75,5 @@ public class OrganizationController {
         List<OrganizationDto> orgs = organizationService.getNearbyOrganizations(
                 latitude, longitude, radius, limit, principal.getId());
         return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, orgs));
-    }
-
-    @GetMapping("/users/{userId}/badges")
-    @Operation(summary = "User badges", description = "Get user's verification badges and achievements")
-    public ResponseEntity<RestApiResponse<List<UserBadgeDto>>> getUserBadges(
-            @PathVariable UUID userId,
-            @RequestParam(required = false) Boolean includeInactive) {
-        List<UserBadgeDto> badges = badgeService.getUserBadges(userId, includeInactive);
-        return ResponseEntity.ok(Utils.buildSuccessRestResponse(HttpStatus.OK, badges));
     }
 }

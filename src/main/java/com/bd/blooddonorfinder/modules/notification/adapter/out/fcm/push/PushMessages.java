@@ -39,6 +39,8 @@ final class PushMessages {
             case DONATION_DISPUTED -> "Donation completion disputed";
             case RATING_RECEIVED -> "You received a rating";
             case POINTS_EARNED -> "You earned " + str(payload, "points", "new") + " points 🎉";
+            case BADGE_EARNED -> hasSeveral(payload) ? "You earned " + payload.get("count") + " badges 🏅"
+                    : "You earned a badge 🏅";
             case URGENT_REQUEST_ALERT -> urgentTitle(payload);
             case DOCUMENT_VERIFIED -> isRejected(payload) ? "Your document was not accepted" : "Your document was approved ✅";
             case INVITATION_RECEIVED -> "You're invited to donate blood 🩸";
@@ -71,7 +73,10 @@ final class PushMessages {
             case DONATION_DISPUTED -> "The requester reported an issue — please resolve it in the app.";
             case RATING_RECEIVED -> ("DONOR".equals(payload.get("role")) ? "The requester" : "The donor")
                     + " gave you " + str(payload, "stars", "some") + " of 5 stars.";
-            case POINTS_EARNED -> "Thank you for helping. Tap to see what they are for.";
+            case POINTS_EARNED -> payload.get("level") != null
+                    ? "You reached level " + payload.get("level") + ". Thank you for helping!"
+                    : "Thank you for helping. Tap to see what they are for.";
+            case BADGE_EARNED -> str(payload, "badges", "Tap to see it.");
             case URGENT_REQUEST_ALERT -> bloodGroup(payload, "Blood")
                     + ("ROUTINE".equals(payload.get("urgency")) ? " needed" : " urgently needed")
                     + (payload.get("distanceKm") != null ? " ~" + payload.get("distanceKm") + " km away" : "");
@@ -101,6 +106,10 @@ final class PushMessages {
                     ? "Our team could not confirm the donation. Tap to see why."
                     : "Our team checked the donation and confirmed it.";
         };
+    }
+
+    private static boolean hasSeveral(Map<String, Object> payload) {
+        return payload.get("count") instanceof Number count && count.intValue() > 1;
     }
 
     private static boolean isRejected(Map<String, Object> payload) {
