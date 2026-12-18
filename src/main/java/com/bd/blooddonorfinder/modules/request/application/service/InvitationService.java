@@ -654,6 +654,7 @@ public class InvitationService {
                 .invitedAt(invitation.getInvitedAt())
                 .respondedAt(invitation.getRespondedAt())
                 .expiresAt(invitation.getExpiresAt())
+                .neededBy(request.getNeededBy())
                 // Blood request details
                 .bloodGroup(request.getBloodGroup() != null ? request.getBloodGroup().name() : null)
                 .urgency(request.getUrgency() != null ? request.getUrgency().name() : null)

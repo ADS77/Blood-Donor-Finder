@@ -26,6 +26,8 @@ public class InvitationDto {
     private Instant invitedAt;
     private Instant respondedAt;
     private Instant expiresAt;
+    /** When the blood is needed; null on older requests. */
+    private Instant neededBy;
 
     // Blood request details needed by mobile app
     private String bloodGroup;

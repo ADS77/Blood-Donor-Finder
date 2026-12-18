@@ -47,4 +47,22 @@ class PushMessagesTest {
         assertEquals("O+ needed near you", PushMessages.title(NotificationType.URGENT_REQUEST_ALERT, payload));
         assertEquals("O+ needed ~4 km away", PushMessages.body(NotificationType.URGENT_REQUEST_ALERT, payload));
     }
+
+    @Test
+    void chatMessage_doesNotShowWhatWasWritten() {
+        Map<String, Object> payload = Map.of("senderName", "Firoz", "preview", "Which floor?");
+
+        assertEquals("Firoz sent you a message", PushMessages.title(NotificationType.CHAT_MESSAGE, payload));
+        assertEquals("Tap to open the chat.", PushMessages.body(NotificationType.CHAT_MESSAGE, payload));
+    }
+
+    @Test
+    void reasonCodes_areShownAsWords() {
+        assertEquals("Miraz withdrew from your request — schedule conflict.", PushMessages.body(
+                NotificationType.DONOR_WITHDREW, Map.of("donorName", "Miraz", "reason", "SCHEDULE_CONFLICT")));
+        assertEquals("Miraz declined your invitation (I am in Sylhet).", PushMessages.body(
+                NotificationType.INVITATION_DECLINED, Map.of("donorName", "Miraz", "reason", "I am in Sylhet")));
+        assertEquals("Miraz withdrew from your request.", PushMessages.body(
+                NotificationType.DONOR_WITHDREW, Map.of("donorName", "Miraz", "reason", "")));
+    }
 }

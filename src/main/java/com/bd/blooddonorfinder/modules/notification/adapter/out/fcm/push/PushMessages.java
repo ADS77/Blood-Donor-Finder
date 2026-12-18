@@ -1,25 +1,20 @@
 package com.bd.blooddonorfinder.modules.notification.adapter.out.fcm.push;
 
 import com.bd.blooddonorfinder.modules.notification.domain.model.NotificationType;
-import com.bd.blooddonorfinder.shared.domain.BloodGroup;
 
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
-import java.util.Arrays;
-import java.util.Locale;
 import java.util.Map;
+
+import static com.bd.blooddonorfinder.modules.notification.application.text.PayloadText.bloodGroup;
+import static com.bd.blooddonorfinder.modules.notification.application.text.PayloadText.name;
+import static com.bd.blooddonorfinder.modules.notification.application.text.PayloadText.reason;
+import static com.bd.blooddonorfinder.modules.notification.application.text.PayloadText.str;
+import static com.bd.blooddonorfinder.modules.notification.application.text.PayloadText.time;
 
 /**
  * Human-readable push text per notification type. Kept as a pure util so it
  * is unit-testable and reusable by the FCM sender.
  */
 final class PushMessages {
-
-    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter
-            .ofPattern("d MMM 'at' h:mm a", Locale.ENGLISH)
-            .withZone(ZoneId.of("Asia/Dhaka"));
 
     private PushMessages() {
     }
@@ -63,7 +58,8 @@ final class PushMessages {
             case DONOR_ALERT -> bloodGroup(payload, "Blood") + " needed in your area.";
             case DIGEST -> "You have " + str(payload, "count", "new") + " unread notifications.";
             case GENERAL -> str(payload, "message", "You have a new notification.");
-            case CHAT_MESSAGE -> str(payload, "preview", "Tap to open the chat.");
+            // Readable on a locked phone, so without the message itself
+            case CHAT_MESSAGE -> "Tap to open the chat.";
             case CHAT_OPENED -> "Open the app to say hello and coordinate the donation.";
             case REQUEST_ACCEPTED -> name(payload, "donorName")
                     + " is on the way — you can start a chat when you're ready.";
@@ -117,12 +113,12 @@ final class PushMessages {
     }
 
     private static String declineReason(Map<String, Object> payload) {
-        String reason = str(payload, "reason", "");
+        String reason = reason(payload);
         return reason.isBlank() ? "" : " (" + reason + ")";
     }
 
     private static String withdrawReason(Map<String, Object> payload) {
-        String reason = str(payload, "reason", "");
+        String reason = reason(payload);
         return reason.isBlank() ? "" : " — " + reason;
     }
 
@@ -133,35 +129,5 @@ final class PushMessages {
         }
         String prefix = "CRITICAL".equals(urgency) ? "🚨 CRITICAL" : "Urgent";
         return prefix + ": " + bloodGroup(payload, "blood") + " needed";
-    }
-
-    /** "O+" rather than the enum name the payload carries. */
-    private static String bloodGroup(Map<String, Object> payload, String fallback) {
-        String name = str(payload, "bloodGroup", fallback);
-        return Arrays.stream(BloodGroup.values())
-                .filter(group -> group.name().equals(name))
-                .map(BloodGroup::getDisplayName)
-                .findFirst()
-                .orElse(name);
-    }
-
-    /** Payload times are ISO instants; people read them in local time. */
-    private static String time(Map<String, Object> payload, String key) {
-        String value = str(payload, key, "soon");
-        try {
-            return TIME_FORMAT.format(Instant.parse(value));
-        } catch (DateTimeParseException e) {
-            return value;
-        }
-    }
-
-    private static String str(Map<String, Object> payload, String key, String fallback) {
-        Object value = payload.get(key);
-        return value != null && !String.valueOf(value).isBlank() ? String.valueOf(value) : fallback;
-    }
-
-    private static String name(Map<String, Object> payload, String key) {
-        String name = str(payload, key, "");
-        return name.isBlank() ? "Someone" : name;
     }
 }
