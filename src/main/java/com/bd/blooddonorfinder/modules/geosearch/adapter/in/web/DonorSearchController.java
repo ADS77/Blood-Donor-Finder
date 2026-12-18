@@ -19,6 +19,7 @@ import com.bd.blooddonorfinder.payload.response.RestApiResponse;
 import com.bd.blooddonorfinder.modules.geosearch.application.service.DonorSearchService;
 import com.bd.blooddonorfinder.modules.notification.application.service.NotificationManager;
 import com.bd.blooddonorfinder.modules.geosearch.application.service.es.UserElasticSearchService;
+import com.bd.blooddonorfinder.modules.geosearch.application.service.CompatibleDonorSearch;
 import com.bd.blooddonorfinder.modules.geosearch.application.service.PlaceLocator;
 import com.bd.blooddonorfinder.shared.domain.GeoLocation;
 import com.bd.blooddonorfinder.shared.exception.ResourceNotFoundException;
@@ -47,6 +48,7 @@ public class DonorSearchController {
     private final UserElasticSearchService userElasticSearchService;
     private final BlockService blockService;
     private final PlaceLocator placeLocator;
+    private final CompatibleDonorSearch compatibleDonorSearch;
     private final Double defaultRadius;
 
     public DonorSearchController(DonorSearchService donorSearchService,
@@ -54,19 +56,22 @@ public class DonorSearchController {
                                  UserElasticSearchService userElasticSearchService,
                                  BlockService blockService,
                                  PlaceLocator placeLocator,
+                                 CompatibleDonorSearch compatibleDonorSearch,
                                  @Value("${default.geo.search.radius:30}") Double defaultRadius) {
         this.donorSearchService = donorSearchService;
         this.notificationManager = notificationManager;
         this.userElasticSearchService = userElasticSearchService;
         this.blockService = blockService;
         this.placeLocator = placeLocator;
+        this.compatibleDonorSearch = compatibleDonorSearch;
         this.defaultRadius = defaultRadius;
     }
 
     /**
      * Nearby donor search with expanding radius:
      * starts at 5 km, +5 km per miss up to 25 km, then +10 km per miss,
-     * expanding up to 80 km until donors are found. Donors the caller blocked,
+     * expanding up to 80 km until donors are found. With includeCompatible,
+     * too few donors of the group are topped up with compatible groups. Donors the caller blocked,
      * or who blocked the caller, are left out.
      */
     @PostMapping("/donors/nearby")
@@ -76,7 +81,7 @@ public class DonorSearchController {
         log.debug("Nearby donor search request: {}", request);
         try {
             NearbyDonorSearchResponse result = hideBlocked(
-                    userElasticSearchService.searchNearbyDonors(request), principal.getId());
+                    compatibleDonorSearch.search(request), principal.getId());
             RestApiResponse<NearbyDonorSearchResponse> response =
                     Utils.buildSuccessRestResponse(HttpStatus.OK, result);
             return ResponseEntity.ok(response);
@@ -184,6 +189,7 @@ public class DonorSearchController {
         List<DonorSearchDocument> visible = withoutBlocked(result.getDonors(), callerId);
         result.setTotalHits(result.getTotalHits() - (result.getDonors().size() - visible.size()));
         result.setDonors(visible);
+        result.setCompatibleDonors(withoutBlocked(result.getCompatibleDonors(), callerId));
         return result;
     }
 

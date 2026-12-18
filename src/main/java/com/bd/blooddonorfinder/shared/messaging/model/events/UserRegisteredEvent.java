@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.shared.messaging.model.events;
 
+import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.documents.DonorSearchStats;
 import com.bd.blooddonorfinder.shared.messaging.model.BaseEvent;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
 import com.bd.blooddonorfinder.shared.messaging.model.topic.KafkaTopics;
@@ -32,6 +33,8 @@ public class UserRegisteredEvent extends BaseEvent {
     private LocalDateTime lastDonationDate;
     private Long totalDonations;
     private Double rating;
+    private Long ratingCount;
+    private Boolean documentVerified;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     /** Epoch-millis when the coordinates were last confirmed; null for legacy events. */
@@ -53,8 +56,11 @@ public class UserRegisteredEvent extends BaseEvent {
         event.setIsAvailable(user.getIsAvailable() != null ? user.getIsAvailable() : true);
         event.setImgUrl(user.getImageUrl());
         event.setLastDonationDate(user.getLastDonationDate());
-        event.setTotalDonations(user.getTotalDonations() == null ? 0L : user.getTotalDonations());
-        event.setRating(user.getRating() == null ? 0.0 : user.getRating());
+        DonorSearchStats stats = DonorSearchStats.of(user);
+        event.setTotalDonations(stats.totalDonations());
+        event.setRating(stats.rating());
+        event.setRatingCount(stats.ratingCount());
+        event.setDocumentVerified(stats.documentVerified());
         event.setCreatedAt(user.getCreatedAt());
         event.setUpdatedAt(user.getUpdatedAt());
         if(user.getGeoLocation() != null){

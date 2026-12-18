@@ -28,6 +28,9 @@ public class UserSearchParams implements Serializable {
 
     private Object[] searchAfter;
 
+    /** Further filters and the order; none when null. */
+    private DonorFilters filters;
+
     @JsonIgnore
     public int getPage() {
         if (length == null || length == 0) {

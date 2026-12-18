@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.geosearch.application.service.DonorRecordSync;
 import com.bd.blooddonorfinder.modules.reward.domain.model.RewardEventType;
 import com.bd.blooddonorfinder.modules.reward.application.service.RewardEvents;
 import com.bd.blooddonorfinder.modules.notification.application.service.NotificationService;
@@ -22,6 +23,7 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -53,7 +55,7 @@ class DocumentReviewTest {
 
     @BeforeEach
     void setUp() {
-        service = new DocumentServiceImpl(documentRepository, userRepository, null, notificationService, rewardEvents, 300);
+        service = new DocumentServiceImpl(documentRepository, userRepository, null, notificationService, rewardEvents, mock(DonorRecordSync.class), 300);
         owner.setId(UUID.randomUUID());
         document.setId(UUID.randomUUID());
         document.setOwner(owner);

@@ -135,7 +135,7 @@ public class BloodRequestSearchRepositoryImpl implements BloodRequestSearchRepos
 
             // Filter: compatible blood groups (if donor blood group provided)
             if (donorBloodGroup != null) {
-                Set<BloodGroup> compatibleGroups = getCompatibleBloodGroups(donorBloodGroup);
+                Set<BloodGroup> compatibleGroups = donorBloodGroup.recipients();
                 List<String> groupNames = compatibleGroups.stream()
                         .map(BloodGroup::name)
                         .toList();
@@ -181,27 +181,5 @@ public class BloodRequestSearchRepositoryImpl implements BloodRequestSearchRepos
             log.error("Failed to search nearby blood requests in Elasticsearch", e);
             return Collections.emptyList();
         }
-    }
-
-    /**
-     * Returns compatible blood groups that a donor with the given blood group can donate to.
-     * This is the reverse of "who can receive from donor X" - we find requests where the
-     * requester's needed blood group is compatible with what the donor can provide.
-     */
-    private Set<BloodGroup> getCompatibleBloodGroups(BloodGroup donorBloodGroup) {
-        // Donor -> Can donate to these blood groups
-        return switch (donorBloodGroup) {
-            case O_NEGATIVE -> Set.of(BloodGroup.values()); // Universal donor
-            case O_POSITIVE -> Set.of(BloodGroup.O_POSITIVE, BloodGroup.A_POSITIVE,
-                    BloodGroup.B_POSITIVE, BloodGroup.AB_POSITIVE);
-            case A_NEGATIVE -> Set.of(BloodGroup.A_NEGATIVE, BloodGroup.A_POSITIVE,
-                    BloodGroup.AB_NEGATIVE, BloodGroup.AB_POSITIVE);
-            case A_POSITIVE -> Set.of(BloodGroup.A_POSITIVE, BloodGroup.AB_POSITIVE);
-            case B_NEGATIVE -> Set.of(BloodGroup.B_NEGATIVE, BloodGroup.B_POSITIVE,
-                    BloodGroup.AB_NEGATIVE, BloodGroup.AB_POSITIVE);
-            case B_POSITIVE -> Set.of(BloodGroup.B_POSITIVE, BloodGroup.AB_POSITIVE);
-            case AB_NEGATIVE -> Set.of(BloodGroup.AB_NEGATIVE, BloodGroup.AB_POSITIVE);
-            case AB_POSITIVE -> Set.of(BloodGroup.AB_POSITIVE); // Can only donate to AB+
-        };
     }
 }

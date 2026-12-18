@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.geosearch.application.service.es;
 
+import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.documents.DonorSearchStats;
 import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
 import java.util.UUID;
 import java.util.Set;
@@ -186,6 +187,7 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
         UserSearchParams searchParams = new UserSearchParams();
         searchParams.setQueryModel(buildQueryModel(request));
         searchParams.setLength(request.getLength());
+        searchParams.setFilters(request.toFilters());
 
         Long maxLocationAgeDays = request.getMaxLocationAgeDays() != null
                 ? request.getMaxLocationAgeDays().longValue() : defaultMaxLocationAgeDays;
@@ -257,7 +259,7 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
             return null;
         }
         // Features the fast path cannot serve exactly — let ES handle them
-        if (request.getIsAvailable() != null) {
+        if (request.getIsAvailable() != null || request.toFilters().isActive()) {
             return null;
         }
 
@@ -484,8 +486,7 @@ public class UserElasticSearchServiceImpl implements UserElasticSearchService {
         doc.setRoles(user.getRoles().stream().map(r -> r.getName()).toList());
         doc.setIsVerified(user.getIsVerified() != null ? user.getIsVerified() : false);
         doc.setIsAvailable(user.getIsAvailable() != null ? user.getIsAvailable() : true);
-        doc.setTotalDonations((long) (user.getTotalDonations() != null ? user.getTotalDonations().intValue() : 0));
-        doc.setRating(user.getRating() != null ? user.getRating() : 0.0);
+        DonorSearchStats.of(user).applyTo(doc);
 
         if (user.getLastDonationDate() != null) {
             doc.setLastDonationDate(user.getLastDonationDate());

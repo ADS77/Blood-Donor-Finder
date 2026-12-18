@@ -138,6 +138,27 @@ class HiddenDonorIndexTest {
     }
 
     @Test
+    void donorRecord_tellsSearchTheCountRatingAndCheckedReport() {
+        User donor = donor();
+        donor.setTotalDonations(3L);
+        donor.setRating(4.0);
+        donor.setRatingCount(1L);
+        donor.setDocumentVerified(true);
+        donor.setLastDonationDate(LocalDateTime.of(2026, 12, 1, 10, 30));
+        ArgumentCaptor<UpdateQuery> update = ArgumentCaptor.forClass(UpdateQuery.class);
+
+        service.updateDonorRecord(donor);
+
+        verify(elasticsearch).update(update.capture(), any(IndexCoordinates.class));
+        var fields = update.getValue().getDocument();
+        assertEquals(3L, fields.get("totalDonations"));
+        assertEquals(4.0, fields.get("rating"));
+        assertEquals(1L, fields.get("ratingCount"));
+        assertEquals(true, fields.get("documentVerified"));
+        assertEquals("2026-12-01T10:30:00", fields.get("lastDonationDate"));
+    }
+
+    @Test
     void comingBack_worksWithoutAPhoneNumberButNotWithoutABloodGroup() {
         when(elasticsearch.update(any(UpdateQuery.class), any(IndexCoordinates.class)))
                 .thenThrow(new ResourceNotFoundException("missing"));
@@ -157,7 +178,7 @@ class HiddenDonorIndexTest {
         when(elasticsearch.update(any(UpdateQuery.class), any(IndexCoordinates.class)))
                 .thenThrow(new ResourceNotFoundException("missing"));
 
-        service.updateLastDonation(hidden.getId(), LocalDateTime.now());
+        service.updateDonorRecord(hidden);
 
         verify(documents, never()).save(any());
     }

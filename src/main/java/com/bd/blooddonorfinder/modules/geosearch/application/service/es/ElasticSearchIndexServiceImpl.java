@@ -1,6 +1,6 @@
 package com.bd.blooddonorfinder.modules.geosearch.application.service.es;
 
-import java.util.Collections;
+import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.documents.DonorSearchStats;
 import com.bd.blooddonorfinder.shared.utils.ApproximateLocation;
 import com.bd.blooddonorfinder.shared.messaging.model.events.UserRegisteredEvent;
 import com.bd.blooddonorfinder.modules.user.domain.model.User;
@@ -162,6 +162,7 @@ public class ElasticSearchIndexServiceImpl implements ElasticSearchIndexService{
             partialDoc.put("country", user.getGeoLocation().getCountry());
         }
         partialDoc.put("lastDonationDate", format(user.getLastDonationDate()));
+        partialDoc.putAll(DonorSearchStats.of(user).asFields());
         partialDoc.put("updatedAt", format(LocalDateTime.now()));
 
         UpdateQuery updateQuery = UpdateQuery.builder(userId.toString())
@@ -183,9 +184,12 @@ public class ElasticSearchIndexServiceImpl implements ElasticSearchIndexService{
     }
 
     @Override
-    public void updateLastDonation(UUID userId, LocalDateTime lastDonationDate) {
+    public void updateDonorRecord(User user) {
+        UUID userId = user.getId();
+        Map<String, Object> fields = new HashMap<>(DonorSearchStats.of(user).asFields());
+        fields.put("lastDonationDate", format(user.getLastDonationDate()));
         UpdateQuery updateQuery = UpdateQuery.builder(userId.toString())
-                .withDocument(Document.from(Collections.singletonMap("lastDonationDate", format(lastDonationDate))))
+                .withDocument(Document.from(fields))
                 .withRetryOnConflict(RETRY_ON_CONFLICT)
                 .withDocAsUpsert(false)
                 .build();

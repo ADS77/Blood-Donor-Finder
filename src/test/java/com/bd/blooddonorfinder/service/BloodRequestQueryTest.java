@@ -41,6 +41,7 @@ import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -122,16 +123,21 @@ class BloodRequestQueryTest {
     }
 
     @Test
-    void listOpen_isTheFeedOfRequestsAcceptingDonorsAndIgnoresCallerIdentity() {
+    void listOpen_isTheFeedOfRequestsTheCallerCanGiveBloodTo() {
         UUID caller = UUID.randomUUID();
+        User callerUser = user(caller, "Donor");
+        callerUser.setBloodGroup(BloodGroup.B_POSITIVE);
+        when(userRepository.findById(caller)).thenReturn(Optional.of(callerUser));
         BloodRequest request = request(UUID.randomUUID(), null, RequestStatus.PENDING);
-        when(bloodRequestRepository.searchAcceptingDonors(any(), any(), any(), any(Pageable.class)))
+        when(bloodRequestRepository.searchAcceptingDonors(any(), any(), any(), any(), any(Pageable.class)))
                 .thenReturn(pageOf(request));
 
         PageResponse<BloodRequestViewDto> response = service.listRequests(
                 caller, new BloodRequestQuery(null, null, null, null), 0, 20);
 
-        verify(bloodRequestRepository).searchAcceptingDonors(any(), isNull(), isNull(), any(Pageable.class));
+        verify(bloodRequestRepository).searchAcceptingDonors(org.mockito.ArgumentMatchers.eq(caller),
+                org.mockito.ArgumentMatchers.eq(Set.of(BloodGroup.B_POSITIVE, BloodGroup.AB_POSITIVE)),
+                isNull(), isNull(), any(Pageable.class));
         assertEquals(1, response.data().size());
         assertEquals(RequestStatus.PENDING.name(), response.data().get(0).status());
         assertEquals(0, response.page());
@@ -176,6 +182,18 @@ class BloodRequestQueryTest {
 
         PageResponse<BloodRequestViewDto> response = service.listRequests(caller,
                 new BloodRequestQuery(BloodRequestScope.OPEN, RequestStatus.ACCEPTED, null, null), 0, 20);
+
+        assertTrue(response.data().isEmpty());
+        verifyNoInteractions(bloodRequestRepository);
+    }
+
+    @Test
+    void listOpen_showsNothingUntilTheCallerHasABloodGroup() {
+        UUID caller = UUID.randomUUID();
+        when(userRepository.findById(caller)).thenReturn(Optional.of(user(caller, "Donor")));
+
+        PageResponse<BloodRequestViewDto> response = service.listRequests(
+                caller, new BloodRequestQuery(BloodRequestScope.OPEN, null, null, null), 0, 20);
 
         assertTrue(response.data().isEmpty());
         verifyNoInteractions(bloodRequestRepository);

@@ -57,6 +57,6 @@ class LocatePlaceEndpointTest {
     }
 
     private DonorSearchController controller() {
-        return new DonorSearchController(null, null, null, null, placeLocator, 30.0);
+        return new DonorSearchController(null, null, null, null, placeLocator, null, 30.0);
     }
 }

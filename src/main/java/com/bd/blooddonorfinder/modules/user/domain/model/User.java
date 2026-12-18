@@ -198,6 +198,11 @@ public class User {
         return !suspended && allows(PrivacySettingsDto.DISCOVERABLE);
     }
 
+    /** Whether a patient who needs the given group can receive this person's blood. */
+    public boolean canDonateTo(BloodGroup needed) {
+        return bloodGroup != null && bloodGroup.canDonateTo(needed);
+    }
+
     public boolean showsName() {
         return allows(PrivacySettingsDto.SHOW_NAME);
     }

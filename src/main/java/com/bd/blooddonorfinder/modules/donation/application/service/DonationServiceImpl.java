@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.donation.application.service;
 
+import com.bd.blooddonorfinder.modules.geosearch.application.service.DonorRecordSync;
 import com.bd.blooddonorfinder.modules.donation.domain.model.donation.DonationConfirmation;
 import com.bd.blooddonorfinder.modules.reward.domain.model.RewardEventType;
 import com.bd.blooddonorfinder.modules.reward.application.service.RewardEvents;
@@ -64,7 +65,7 @@ public class DonationServiceImpl implements DonationService {
     private final ChatService chatService;
     private final NotificationService notificationService;
     private final RequestDeadlinePolicy deadlinePolicy;
-    private final LastDonationSync lastDonationSync;
+    private final DonorRecordSync donorRecordSync;
     private final DonationRatingService donationRatingService;
     private final RewardEvents rewardEvents;
     private final long futureToleranceSeconds;
@@ -77,7 +78,7 @@ public class DonationServiceImpl implements DonationService {
                                ChatService chatService,
                                NotificationService notificationService,
                                RequestDeadlinePolicy deadlinePolicy,
-                               LastDonationSync lastDonationSync,
+                               DonorRecordSync donorRecordSync,
                                DonationRatingService donationRatingService,
                                RewardEvents rewardEvents,
                                @Value("${app.donation.future-tolerance-seconds:300}") long futureToleranceSeconds) {
@@ -89,7 +90,7 @@ public class DonationServiceImpl implements DonationService {
         this.chatService = chatService;
         this.notificationService = notificationService;
         this.deadlinePolicy = deadlinePolicy;
-        this.lastDonationSync = lastDonationSync;
+        this.donorRecordSync = donorRecordSync;
         this.donationRatingService = donationRatingService;
         this.rewardEvents = rewardEvents;
         this.futureToleranceSeconds = futureToleranceSeconds;
@@ -296,7 +297,7 @@ public class DonationServiceImpl implements DonationService {
         Instant donatedAt = request.getDonatedAt();
 
         userRepository.recordDonation(donor.getId(), toLocalDateTime(donatedAt));
-        lastDonationSync.donationRecorded(donor.getId());
+        donorRecordSync.recordChanged(donor.getId());
 
         DonationRecord record = new DonationRecord();
         record.setRequest(request);

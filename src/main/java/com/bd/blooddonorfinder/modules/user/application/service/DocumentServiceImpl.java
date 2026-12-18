@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.user.application.service;
 
+import com.bd.blooddonorfinder.modules.geosearch.application.service.DonorRecordSync;
 import com.bd.blooddonorfinder.modules.reward.domain.model.RewardEventType;
 import com.bd.blooddonorfinder.modules.reward.application.service.RewardEvents;
 import com.bd.blooddonorfinder.shared.exception.AuthException;
@@ -90,6 +91,7 @@ public class DocumentServiceImpl implements DocumentService {
     private final StoragePort storage;
     private final NotificationService notificationService;
     private final RewardEvents rewardEvents;
+    private final DonorRecordSync donorRecordSync;
     private final int presignTtlSeconds;
 
     public DocumentServiceImpl(DocumentRepository documentRepository,
@@ -97,12 +99,14 @@ public class DocumentServiceImpl implements DocumentService {
                                StoragePort storage,
                                NotificationService notificationService,
                                RewardEvents rewardEvents,
+                               DonorRecordSync donorRecordSync,
                                @Value("${app.storage.presign-ttl-seconds:300}") int presignTtlSeconds) {
         this.documentRepository = documentRepository;
         this.userRepository = userRepository;
         this.storage = storage;
         this.notificationService = notificationService;
         this.rewardEvents = rewardEvents;
+        this.donorRecordSync = donorRecordSync;
         this.presignTtlSeconds = presignTtlSeconds;
     }
 
@@ -243,6 +247,9 @@ public class DocumentServiceImpl implements DocumentService {
         boolean donorVerified = false;
         if (decision == DocumentVerificationStatus.APPROVED && document.getDocType() == DocumentType.BLOOD_REPORT) {
             donorVerified = userRepository.markDocumentVerified(document.getOwner().getId()) > 0;
+            if (donorVerified) {
+                donorRecordSync.recordChanged(document.getOwner().getId());
+            }
             rewardEvents.record(RewardEventType.BLOOD_REPORT_APPROVED, document.getOwner().getId());
         }
         log.info("Document={} verification={} by admin={} (donorVerified={})",

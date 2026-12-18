@@ -20,6 +20,7 @@ import com.bd.blooddonorfinder.shared.exception.AccessNotAllowedException;
 import com.bd.blooddonorfinder.shared.exception.InvalidOperationException;
 import com.bd.blooddonorfinder.modules.notification.application.service.NotificationService;
 import com.bd.blooddonorfinder.modules.notification.domain.model.NotificationType;
+import com.bd.blooddonorfinder.shared.domain.BloodGroup;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -95,16 +96,24 @@ public class InvitationService {
         return toDtos(invitations);
     }
 
-    /** Leaves out people who could not accept: the requester, resting or busy donors, hidden, blocked or inactive accounts and earlier donors. */
+    /** Leaves out people who could not accept: the requester, donors whose blood the patient cannot receive, resting or busy donors, hidden, blocked or inactive accounts and earlier donors. */
     private List<User> findInvitableDonors(BloodRequest request, List<UUID> donorIds) {
         Set<UUID> excluded = request.getAcceptances().stream()
                 .map(acceptance -> acceptance.getDonor().getId())
                 .collect(Collectors.toSet());
         Set<UUID> blocked = blockService.findBlockedEitherWay(request.getRequester().getId());
         Set<UUID> busy = donorCommitments.findBusyDonorIds();
-        return userRepository.findAllById(Set.copyOf(donorIds)).stream()
-                .filter(donor -> !blocked.contains(donor.getId()))
+        List<User> others = userRepository.findAllById(Set.copyOf(donorIds)).stream()
                 .filter(donor -> !donor.getId().equals(request.getRequester().getId()))
+                .toList();
+        List<User> compatible = others.stream()
+                .filter(donor -> donor.canDonateTo(request.getBloodGroup()))
+                .toList();
+        if (compatible.isEmpty() && !others.isEmpty()) {
+            throw new InvalidOperationException(cannotGiveMessage(others, request.getBloodGroup()));
+        }
+        return compatible.stream()
+                .filter(donor -> !blocked.contains(donor.getId()))
                 .filter(donor -> !excluded.contains(donor.getId()) && !request.hasDonor(donor.getId()))
                 .filter(User::canBeFound)
                 .filter(donationGap::hasPassedFor)
@@ -112,6 +121,17 @@ public class InvitationService {
                 .filter(donor -> donor.isActive() && Boolean.TRUE.equals(donor.getIsVerified()))
                 .filter(donor -> !Boolean.FALSE.equals(donor.getIsAvailable()))
                 .toList();
+    }
+
+    private static String cannotGiveMessage(List<User> donors, BloodGroup needed) {
+        if (donors.size() == 1 && donors.get(0).getBloodGroup() == null) {
+            return "This donor has not added their blood group yet, so they cannot be invited.";
+        }
+        if (donors.size() == 1) {
+            return donors.get(0).getBloodGroup().getDisplayName()
+                    + " blood cannot be given to a patient who needs " + needed.getDisplayName() + ".";
+        }
+        return "None of these donors can give blood to a patient who needs " + needed.getDisplayName() + ".";
     }
 
     private void consumeInvitationLimit(UUID requesterId, int count) {
@@ -536,6 +556,7 @@ public class InvitationService {
                 .findByRequestIdAndStatus(requestId, InvitationStatus.PENDING.name()).stream()
                 .filter(invitation -> !invitation.isExpired())
                 .filter(invitation -> !blocked.contains(invitation.getDonor().getId()))
+                .filter(invitation -> invitation.getDonor().canDonateTo(request.getBloodGroup()))
                 .toList();
         waiting.forEach(this::notifyInvited);
         log.info("Reminded {} donors of request {}", waiting.size(), requestId);
@@ -562,6 +583,10 @@ public class InvitationService {
             }
         }
 
+        // Without a blood group nobody can tell which patients this donor could help
+        if (donor.getBloodGroup() == null) {
+            return List.of();
+        }
         double effectiveRadius = radiusKm != null && radiusKm > 0 ? radiusKm : defaultSearchRadiusKm;
 
         // Log at debug level only - coordinates are PII

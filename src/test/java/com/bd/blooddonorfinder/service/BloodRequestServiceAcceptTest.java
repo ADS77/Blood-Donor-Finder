@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.shared.domain.BloodGroup;
 import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -134,6 +135,37 @@ class BloodRequestServiceAcceptTest {
     }
 
     @Test
+    void accept_refusesADonorWhoseBloodThePatientCannotReceive() {
+        User donor = user("Donor");
+        donor.setBloodGroup(BloodGroup.B_POSITIVE);
+        BloodRequest request = request(user("Requester"), RequestStatus.PENDING, 1); // needs A+
+        when(userRepository.findByIdForUpdate(donor.getId())).thenReturn(Optional.of(donor));
+        when(bloodRequestRepository.findForUpdateById(request.getId())).thenReturn(Optional.of(request));
+
+        AuthException error = assertThrows(AuthException.class,
+                () -> service.acceptRequest(request.getId(), donor.getId()));
+
+        assertEquals(ErrorCode.INVALID_REQUEST, error.getErrorCode());
+        assertEquals("Your blood group (B+) cannot be given to a patient who needs A+.", error.getMessage());
+        verify(donorAcceptanceRepository, never()).save(any());
+    }
+
+    @Test
+    void accept_asksForTheBloodGroupWhenItIsUnknown() {
+        User donor = user("Donor");
+        donor.setBloodGroup(null);
+        BloodRequest request = request(user("Requester"), RequestStatus.PENDING, 1);
+        when(userRepository.findByIdForUpdate(donor.getId())).thenReturn(Optional.of(donor));
+        when(bloodRequestRepository.findForUpdateById(request.getId())).thenReturn(Optional.of(request));
+
+        AuthException error = assertThrows(AuthException.class,
+                () -> service.acceptRequest(request.getId(), donor.getId()));
+
+        assertEquals("Add your blood group to your profile before accepting requests.", error.getMessage());
+        verify(donorAcceptanceRepository, never()).save(any());
+    }
+
+    @Test
     void accept_rejectsUnverifiedDonor() {
         User donor = user("Donor");
         donor.setIsVerified(false);
@@ -255,6 +287,7 @@ class BloodRequestServiceAcceptTest {
         request.setRequester(requester);
         request.setStatus(status);
         request.setRequiredQuantity(requiredQuantity);
+        request.setBloodGroup(BloodGroup.A_POSITIVE);
         request.setActiveAcceptedCount(0);
         return request;
     }
@@ -265,6 +298,7 @@ class BloodRequestServiceAcceptTest {
         user.setFirstName(firstName);
         user.setLastName("User");
         user.setIsVerified(true);
+        user.setBloodGroup(BloodGroup.A_POSITIVE);
         return user;
     }
 }

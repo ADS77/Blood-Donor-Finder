@@ -91,7 +91,7 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
                               @Param("acceptedDonorId") UUID acceptedDonorId,
                               Pageable pageable);
 
-    /** Donor feed: requests with a unit that has no donor, see {@link BloodRequest#isAcceptingDonors()}, and no block between the two people. */
+    /** Donor feed: requests of a group the caller can give to, with a unit that has no donor, see {@link BloodRequest#isAcceptingDonors()}, and no block between the two people. */
     @EntityGraph(attributePaths = {"requester", "acceptedDonor"})
     @Query("""
            SELECT b FROM BloodRequest b
@@ -99,6 +99,7 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
                   OR (b.status IN ("PENDING_APPROVAL", "DISPUTED")
                       AND b.activeAcceptedCount < COALESCE(b.requiredQuantity, 1)))
              AND (:bloodGroup IS NULL OR b.bloodGroup = :bloodGroup)
+             AND b.bloodGroup IN :donatableGroups
              AND (:urgency IS NULL OR b.urgency = :urgency)
              AND NOT EXISTS (
                  SELECT 1 FROM UserBlock ub
@@ -106,6 +107,7 @@ public interface BloodRequestRepository extends JpaRepository<BloodRequest, UUID
                     OR (ub.blockedUser.id = :callerId AND ub.blockerUser = b.requester))
            """)
     Page<BloodRequest> searchAcceptingDonors(@Param("callerId") UUID callerId,
+                                             @Param("donatableGroups") Collection<BloodGroup> donatableGroups,
                                              @Param("bloodGroup") BloodGroup bloodGroup,
                                              @Param("urgency") RequestUrgency urgency,
                                              Pageable pageable);

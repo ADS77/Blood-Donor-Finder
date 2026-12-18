@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.geosearch.application.service.DonorRecordSync;
 import com.bd.blooddonorfinder.modules.reward.domain.model.RewardEventType;
 import com.bd.blooddonorfinder.modules.reward.application.service.RewardEvents;
 import com.bd.blooddonorfinder.modules.donation.application.dto.DonationRatingRequest;
@@ -28,6 +29,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -64,7 +66,7 @@ class DonationRatingServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new DonationRatingService(ratingRepository, recordRepository, userRepository, notificationService, rewardEvents, 7);
+        service = new DonationRatingService(ratingRepository, recordRepository, userRepository, notificationService, rewardEvents, mock(DonorRecordSync.class), 7);
         BloodRequest request = new BloodRequest();
         request.setId(UUID.randomUUID());
         donation.setId(UUID.randomUUID());

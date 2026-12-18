@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.donation.application.service;
 
+import com.bd.blooddonorfinder.modules.geosearch.application.service.DonorRecordSync;
 import com.bd.blooddonorfinder.modules.donation.application.dto.SelfReportedDonationDto;
 import com.bd.blooddonorfinder.modules.donation.domain.model.SelfReportedDonation;
 import com.bd.blooddonorfinder.modules.donation.domain.repository.SelfReportedDonationRepository;
@@ -24,7 +25,7 @@ public class SelfReportedDonationService {
     private final SelfReportedDonationRepository donationRepository;
     private final UserRepository userRepository;
     private final GenericKafkaEventProducer eventProducer;
-    private final LastDonationSync lastDonationSync;
+    private final DonorRecordSync donorRecordSync;
 
     @Transactional
     public SelfReportedDonationDto addDonation(UUID userId, SelfReportedDonationDto dto) {
@@ -42,7 +43,7 @@ public class SelfReportedDonationService {
 
         SelfReportedDonation saved = donationRepository.save(donation);
         userRepository.advanceLastDonation(userId, dto.getDonationDate().atStartOfDay());
-        lastDonationSync.donationRecorded(userId);
+        donorRecordSync.recordChanged(userId);
 
         log.info("Self-reported donation added by user {}", userId);
 

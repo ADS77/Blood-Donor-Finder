@@ -73,6 +73,20 @@ DonorSearchDocument implements Serializable {
     @Field(type = FieldType.Keyword)
     private String updatedAt;
 
+    @Field(type = FieldType.Double)
+    private Double rating;
+
+    @Field(type = FieldType.Long)
+    private Long ratingCount;
+
+    /** Null when the donor keeps the count private. */
+    @Field(type = FieldType.Long)
+    private Long totalDonations;
+
+    /** An admin approved the donor's blood report. */
+    @Field(type = FieldType.Boolean)
+    private Boolean documentVerified;
+
     /** Epoch-millis when the donor's coordinates were last confirmed — used by the staleness filter. */
     @Field(type = FieldType.Long)
     private Long geoUpdatedAt;
@@ -114,6 +128,10 @@ DonorSearchDocument implements Serializable {
         out.setIsVerified(doc.getIsVerified());
         //out.setRoles(doc.getRoles());
         out.setGeoUpdatedAt(doc.getGeoUpdatedAt());
+        out.setRating(doc.getRating());
+        out.setRatingCount(doc.getRatingCount());
+        out.setTotalDonations(doc.getTotalDonations());
+        out.setDocumentVerified(doc.getDocumentVerified());
         if (doc.getLastDonationDate() != null) {
             out.setLastDonationDate(doc.getLastDonationDate().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
         }

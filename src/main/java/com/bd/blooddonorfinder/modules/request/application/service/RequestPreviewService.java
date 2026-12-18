@@ -65,7 +65,7 @@ public class RequestPreviewService {
         UserQueryModel queryModel = new UserQueryModel();
         if (bloodGroup != null) {
             // For preview, we show donors that can donate to the requested blood group
-            List<String> compatibleGroups = getCompatibleDonorGroups(bloodGroup);
+            List<String> compatibleGroups = bloodGroup.donors().stream().map(BloodGroup::name).toList();
             queryModel.setBloodGroup(new SearchCriteria(compatibleGroups, SearchType.exact));
         }
         queryModel.setIsVerified(new SearchCriteria("true", SearchType.exact));
@@ -125,23 +125,6 @@ public class RequestPreviewService {
                 return null;
             }
         }
-    }
-
-    /**
-     * Returns blood groups that can donate to the requested blood group.
-     */
-    private List<String> getCompatibleDonorGroups(BloodGroup requestedGroup) {
-        return switch (requestedGroup) {
-            case O_NEGATIVE -> List.of("O_NEGATIVE");
-            case O_POSITIVE -> List.of("O_NEGATIVE", "O_POSITIVE");
-            case A_NEGATIVE -> List.of("O_NEGATIVE", "A_NEGATIVE");
-            case A_POSITIVE -> List.of("O_NEGATIVE", "O_POSITIVE", "A_NEGATIVE", "A_POSITIVE");
-            case B_NEGATIVE -> List.of("O_NEGATIVE", "B_NEGATIVE");
-            case B_POSITIVE -> List.of("O_NEGATIVE", "O_POSITIVE", "B_NEGATIVE", "B_POSITIVE");
-            case AB_NEGATIVE -> List.of("O_NEGATIVE", "A_NEGATIVE", "B_NEGATIVE", "AB_NEGATIVE");
-            case AB_POSITIVE -> List.of("O_NEGATIVE", "O_POSITIVE", "A_NEGATIVE", "A_POSITIVE",
-                    "B_NEGATIVE", "B_POSITIVE", "AB_NEGATIVE", "AB_POSITIVE"); // Universal recipient
-        };
     }
 
     private String generateSuggestions(long totalCount, int availableCount, double radiusKm, BloodGroup bloodGroup) {

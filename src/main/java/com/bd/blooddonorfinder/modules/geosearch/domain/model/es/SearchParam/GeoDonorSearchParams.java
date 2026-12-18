@@ -37,6 +37,7 @@ public class GeoDonorSearchParams extends UserSearchParams implements Serializab
             params.setQueryModel(base.getQueryModel());
             params.setLength(base.getLength());
             params.setSearchAfter(base.getSearchAfter());
+            params.setFilters(base.getFilters());
         }
         params.setLatitude(latitude);
         params.setLongitude(longitude);

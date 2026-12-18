@@ -2,6 +2,12 @@ package com.bd.blooddonorfinder.shared.domain;
 
 import lombok.Getter;
 
+import java.util.Arrays;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
 /**
  * Blood group value object with compatibility rules.
  * Shared across all modules as a core domain primitive.
@@ -30,19 +36,36 @@ public enum BloodGroup {
         return displayName.endsWith("-");
     }
 
-    /**
-     * Check if this blood group can donate to another blood group.
-     *
-     * @param otherBloodGroup the recipient's blood group
-     * @return true if donation is compatible
-     */
-    public boolean isCompatibleWith(BloodGroup otherBloodGroup) {
+    /** Whether a patient of the given group can receive blood of this group. */
+    public boolean canDonateTo(BloodGroup recipient) {
+        if (recipient == null) {
+            return false;
+        }
         for (String group : compatibleWith) {
-            if (group.equals(otherBloodGroup.displayName)) {
+            if (group.equals(recipient.displayName)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** The groups whose patients this group can give blood to, this group included. */
+    public Set<BloodGroup> recipients() {
+        return Arrays.stream(values())
+                .filter(this::canDonateTo)
+                .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /**
+     * The groups that can give blood to a patient of this group: this group
+     * first, the others after it with O- last, so the rarest donors are asked
+     * only when nobody else fits.
+     */
+    public List<BloodGroup> donors() {
+        return Stream.concat(
+                        Stream.of(this),
+                        Arrays.stream(values()).filter(group -> group != this && group.canDonateTo(this)))
+                .toList();
     }
 
     /**

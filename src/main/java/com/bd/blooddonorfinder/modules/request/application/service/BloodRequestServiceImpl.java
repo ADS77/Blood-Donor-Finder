@@ -2,6 +2,7 @@ package com.bd.blooddonorfinder.modules.request.application.service;
 
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
 import com.bd.blooddonorfinder.modules.user.application.service.BlockService;
+import com.bd.blooddonorfinder.shared.domain.BloodGroup;
 import com.bd.blooddonorfinder.shared.exception.AuthException;
 import com.bd.blooddonorfinder.shared.exception.UserNotFoundException;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
@@ -162,8 +163,13 @@ public class BloodRequestServiceImpl implements BloodRequestService {
             if (query.status() != null && query.status() != RequestStatus.PENDING) {
                 return PageResponse.empty(page, size); // cannot occur in the feed
             }
+            // Only requests the caller could give blood to; nothing until their group is known
+            BloodGroup callerGroup = userRepository.findById(callerId).map(User::getBloodGroup).orElse(null);
+            if (callerGroup == null) {
+                return PageResponse.empty(page, size);
+            }
             result = bloodRequestRepository.searchAcceptingDonors(
-                    callerId, query.bloodGroup(), query.urgency(), pageable);
+                    callerId, callerGroup.recipients(), query.bloodGroup(), query.urgency(), pageable);
         } else {
             Collection<RequestStatus> statuses = query.status() != null
                     ? List.of(query.status()) : Arrays.asList(RequestStatus.values());
@@ -299,6 +305,9 @@ public class BloodRequestServiceImpl implements BloodRequestService {
                     "Only verified donors can accept requests");
         }
         donationGap.requirePassedFor(donor);
+        if (!donor.canDonateTo(request.getBloodGroup())) {
+            throw new AuthException(ErrorCode.INVALID_REQUEST, cannotDonateMessage(donor, request));
+        }
         if (request.getRequester().getId().equals(donorId)) {
             throw new AuthException(ErrorCode.INVALID_REQUEST, "You cannot accept your own request");
         }
@@ -474,5 +483,13 @@ public class BloodRequestServiceImpl implements BloodRequestService {
 
     private static String trimToNull(String text) {
         return text == null || text.isBlank() ? null : text.trim();
+    }
+
+    private static String cannotDonateMessage(User donor, BloodRequest request) {
+        if (donor.getBloodGroup() == null) {
+            return "Add your blood group to your profile before accepting requests.";
+        }
+        return "Your blood group (" + donor.getBloodGroup().getDisplayName()
+                + ") cannot be given to a patient who needs " + request.getBloodGroup().getDisplayName() + ".";
     }
 }

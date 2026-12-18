@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.shared.exception.InvalidOperationException;
 import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
 import java.time.LocalDateTime;
 import com.bd.blooddonorfinder.modules.donation.application.service.DonationGap;
@@ -59,6 +60,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -147,6 +149,48 @@ class InvitationSendTest {
 
         assertEquals(List.of(good.getId()), sent.stream().map(InvitationDto::getDonorId).toList());
         verify(rateLimitService).tryConsume(requester.getId(), RateLimitAction.SEND_INVITATION, 1);
+    }
+
+    @Test
+    void invite_skipsDonorsWhoseBloodThePatientCannotReceive() {
+        User aPositive = donor();
+        User oNegative = donor();
+        oNegative.setBloodGroup(BloodGroup.O_NEGATIVE);
+        User bPositive = donor();
+        bPositive.setBloodGroup(BloodGroup.B_POSITIVE);
+        User unknown = donor();
+        unknown.setBloodGroup(null);
+
+        List<InvitationDto> sent = invite(aPositive, oNegative, bPositive, unknown);
+
+        assertEquals(Set.of(aPositive.getId(), oNegative.getId()),
+                sent.stream().map(InvitationDto::getDonorId).collect(java.util.stream.Collectors.toSet()));
+        verify(notificationService, never()).notify(eq(bPositive.getId()), any(), any(), any());
+    }
+
+    @Test
+    void invite_explainsWhyADonorWithAnotherGroupCannotBeInvited() {
+        User bPositive = donor();
+        bPositive.setBloodGroup(BloodGroup.B_POSITIVE);
+
+        InvalidOperationException error = assertThrows(InvalidOperationException.class, () -> invite(bPositive));
+
+        assertEquals("B+ blood cannot be given to a patient who needs A+.", error.getMessage());
+        verifyNoInteractions(rateLimitService, notificationService, eventProducer);
+    }
+
+    @Test
+    void renotify_leavesOutInvitedDonorsWhoCannotGiveToThePatient() {
+        User bPositive = donor();
+        bPositive.setBloodGroup(BloodGroup.B_POSITIVE);
+        Invitation invitation = invitation(bPositive, InvitationStatus.PENDING);
+        when(invitationRepository.findByRequestIdAndStatus(request.getId(), InvitationStatus.PENDING.name()))
+                .thenReturn(List.of(invitation));
+        when(rateLimitService.checkAndIncrementRateLimit(any(), any())).thenReturn(true);
+
+        service.renotifyDonors(request.getId(), requester.getId());
+
+        verify(notificationService, never()).notify(eq(bPositive.getId()), any(), any(), any());
     }
 
     @Test
@@ -288,6 +332,7 @@ class InvitationSendTest {
         user.setActive(true);
         user.setIsVerified(true);
         user.setIsAvailable(true);
+        user.setBloodGroup(BloodGroup.A_POSITIVE);
         return user;
     }
 }

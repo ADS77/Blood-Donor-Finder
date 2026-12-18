@@ -70,6 +70,13 @@ public class RegisteredDonorDocument {
     @Field(type = FieldType.Double)
     private Double rating;
 
+    @Field(type = FieldType.Long)
+    private Long ratingCount;
+
+    /** An admin approved the donor's blood report, so the blood group is confirmed. */
+    @Field(type = FieldType.Boolean)
+    private Boolean documentVerified;
+
     @Field(type = FieldType.Date, format = DateFormat.date_hour_minute_second)
     private LocalDateTime createdAt;
 
@@ -107,6 +114,8 @@ public class RegisteredDonorDocument {
                 .imgUrl(event.getImgUrl())
                 .lastDonationDate(event.getLastDonationDate())
                 .rating(event.getRating())
+                .ratingCount(event.getRatingCount())
+                .documentVerified(event.getDocumentVerified())
                 .totalDonations(event.getTotalDonations())
                 .createdAt(event.getCreatedAt())
                 .updatedAt(event.getUpdatedAt())

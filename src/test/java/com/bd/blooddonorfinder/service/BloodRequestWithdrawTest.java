@@ -23,6 +23,7 @@ import com.bd.blooddonorfinder.modules.request.application.dto.BloodRequestScope
 import com.bd.blooddonorfinder.payload.request.BloodRequestQuery;
 import com.bd.blooddonorfinder.shared.exception.AuthException;
 import com.bd.blooddonorfinder.shared.exception.enums.ErrorCode;
+import com.bd.blooddonorfinder.shared.domain.BloodGroup;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -86,6 +87,7 @@ class BloodRequestWithdrawTest {
         request.setId(UUID.randomUUID());
         request.setRequester(user());
         request.setRequiredQuantity(2);
+        request.setBloodGroup(BloodGroup.A_POSITIVE);
         request.setStatus(RequestStatus.ACCEPTED);
         for (User donor : new User[]{first, second}) {
             DonorAcceptance acceptance = DonorAcceptance.create(request, donor);
@@ -185,9 +187,11 @@ class BloodRequestWithdrawTest {
     void openRequest_hidesDonorsFromStrangersButNotFromParticipants() {
         service.withdrawAcceptance(request.getId(), first.getId(), "busy");
         when(bloodRequestRepository.findWithParticipantsById(request.getId())).thenReturn(Optional.of(request));
-        when(bloodRequestRepository.searchAcceptingDonors(any(), any(), any(), any()))
+        when(bloodRequestRepository.searchAcceptingDonors(any(), any(), any(), any(), any()))
                 .thenReturn(new PageImpl<>(List.of(request)));
-        UUID stranger = UUID.randomUUID();
+        User strangerUser = user();
+        UUID stranger = strangerUser.getId();
+        when(userRepository.findById(stranger)).thenReturn(Optional.of(strangerUser));
 
         BloodRequestViewDto seenByStranger = service.getRequest(request.getId(), stranger);
         assertNull(seenByStranger.acceptedDonorId());
@@ -251,6 +255,7 @@ class BloodRequestWithdrawTest {
         user.setId(UUID.randomUUID());
         user.setFirstName("Test");
         user.setLastName("User");
+        user.setBloodGroup(BloodGroup.A_POSITIVE);
         return user;
     }
 }

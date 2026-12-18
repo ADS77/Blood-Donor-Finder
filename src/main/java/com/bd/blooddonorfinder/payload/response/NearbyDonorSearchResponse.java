@@ -33,4 +33,12 @@ public class NearbyDonorSearchResponse implements Serializable {
 
     /** How many times the radius was expanded (0 = found within initial radius) */
     private int expansions;
+
+    /**
+     * Donors of other groups the patient can receive, within the same radius,
+     * added when too few donors of the requested group were found. Same group
+     * as the request first, O- last.
+     */
+    @Builder.Default
+    private List<DonorSearchDocument> compatibleDonors = List.of();
 }

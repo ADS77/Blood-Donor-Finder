@@ -1,5 +1,7 @@
 package com.bd.blooddonorfinder.payload.request;
 
+import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.SearchParam.DonorSort;
+import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.SearchParam.DonorFilters;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
@@ -67,8 +69,42 @@ public class NearbyDonorSearchRequest implements Serializable {
     @Max(value = 3650, message = "maxLocationAgeDays can't exceed 3650")
     private Integer maxLocationAgeDays;
 
+    /**
+     * Also look for donors of other groups the patient can receive when fewer
+     * than {@link #minDonors} of the requested group are found. Off by default.
+     */
+    private Boolean includeCompatible;
+
+    /**
+     * How many donors of the group are wanted before compatible groups are left
+     * out: the request's units plus two. Default 3, for one unit
+     */
+    @Min(value = 1, message = "minDonors must be at least 1")
+    @Max(value = 100, message = "minDonors can't exceed 100")
+    private Integer minDonors;
+
+    /** Only donors rated at least this many stars; unrated donors are left out */
+    @DecimalMin(value = "1.0", message = "minRating must be between 1 and 5")
+    @DecimalMax(value = "5.0", message = "minRating must be between 1 and 5")
+    private Double minRating;
+
+    /** Only donors with at least this many donations; donors who keep their count private are left out */
+    @Min(value = 1, message = "minDonations must be at least 1")
+    @Max(value = 100, message = "minDonations can't exceed 100")
+    private Integer minDonations;
+
+    /** Only donors whose blood report an admin approved, so their blood group is confirmed */
+    private Boolean documentVerifiedOnly;
+
+    /** Order of the results. Default NEAREST */
+    private DonorSort sort;
+
     /** Page size. Default 10, max 100 */
     @Min(value = 1, message = "length must be at least 1")
     @Max(value = 100, message = "length can't exceed 100")
     private Integer length;
+
+    public DonorFilters toFilters() {
+        return new DonorFilters(minRating, minDonations, Boolean.TRUE.equals(documentVerifiedOnly), sort);
+    }
 }

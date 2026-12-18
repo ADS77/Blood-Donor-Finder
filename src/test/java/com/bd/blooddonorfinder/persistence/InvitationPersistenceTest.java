@@ -197,6 +197,19 @@ class InvitationPersistenceTest {
     }
 
     @Test
+    void openRequests_showOnlyGroupsTheViewerCanGiveTo() {
+        persistedRequest(persistedUser(), dhaka()); // needs A+
+        User bPositive = persistedUser();
+        bPositive.setBloodGroup(BloodGroup.B_POSITIVE);
+        User oNegative = persistedUser();
+        oNegative.setBloodGroup(BloodGroup.O_NEGATIVE);
+        entityManager.flush();
+
+        assertEquals(0, countOpenRequestsFor(bPositive));
+        assertEquals(1, countOpenRequestsFor(oNegative));
+    }
+
+    @Test
     void openRequests_hideThoseOfBlockedPeople() {
         User requester = persistedUser();
         User viewer = persistedUser();
@@ -263,7 +276,8 @@ class InvitationPersistenceTest {
     }
 
     private long countOpenRequestsFor(User viewer) {
-        return requests.searchAcceptingDonors(viewer.getId(), null, null, PageRequest.of(0, 10)).getTotalElements();
+        return requests.searchAcceptingDonors(viewer.getId(), viewer.getBloodGroup().recipients(),
+                null, null, PageRequest.of(0, 10)).getTotalElements();
     }
 
     private static GeoLocation dhaka() {

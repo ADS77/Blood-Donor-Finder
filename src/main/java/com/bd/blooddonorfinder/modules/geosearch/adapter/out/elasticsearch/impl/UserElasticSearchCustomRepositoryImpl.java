@@ -1,5 +1,8 @@
 package com.bd.blooddonorfinder.modules.geosearch.adapter.out.elasticsearch.impl;
 
+import co.elastic.clients.elasticsearch._types.mapping.FieldType;
+import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.SearchParam.DonorSort;
+import com.bd.blooddonorfinder.modules.geosearch.domain.model.es.SearchParam.DonorFilters;
 import java.util.UUID;
 import java.util.Set;
 import com.bd.blooddonorfinder.modules.request.application.service.DonorCommitments;
@@ -58,6 +61,10 @@ public class UserElasticSearchCustomRepositoryImpl implements UserElasticSearchC
     private static final String GEO_LOCATION_FIELD = "location";
     private static final String GEO_UPDATED_AT_FIELD = "geoUpdatedAt";
     private static final String LAST_DONATION_FIELD = "lastDonationDate";
+    private static final String RATING_FIELD = "rating";
+    private static final String RATING_COUNT_FIELD = "ratingCount";
+    private static final String DONATIONS_FIELD = "totalDonations";
+    private static final String DOCUMENT_VERIFIED_FIELD = "documentVerified";
     private static final DateTimeFormatter INDEX_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
     // Stable, unique tie-break for search_after pagination. Elasticsearch 8
     // forbids sorting on the internal _id field unless cluster-wide id
@@ -116,6 +123,7 @@ public class UserElasticSearchCustomRepositoryImpl implements UserElasticSearchC
                 .distance(searchParams.getRadiusKm() + "km")));
         boolQueryBuilder.filter(buildRestedFilter(donationGap.restingSince()));
         boolQueryBuilder.mustNot(buildDonorsQuery(donorCommitments.findBusyDonorIds()));
+        buildFilters(searchParams.getFilters()).forEach(boolQueryBuilder::filter);
 
         if (searchParams.getMaxLocationAgeDays() != null && searchParams.getMaxLocationAgeDays() > 0) {
             long cutoffMillis = Instant.now()
@@ -147,12 +155,41 @@ public class UserElasticSearchCustomRepositoryImpl implements UserElasticSearchC
                 .minimumShouldMatch("1")));
     }
 
+    /** Rating, donation count and checked blood report; a missing value never matches. */
+    static List<Query> buildFilters(DonorFilters filters) {
+        List<Query> queries = new ArrayList<>();
+        if (filters == null) {
+            return queries;
+        }
+        if (filters.minRating() != null) {
+            queries.add(Query.of(q -> q.range(r -> r.untyped(u -> u
+                    .field(RATING_FIELD).gte(JsonData.of(filters.minRating()))))));
+        }
+        if (filters.minDonations() != null) {
+            queries.add(Query.of(q -> q.range(r -> r.untyped(u -> u
+                    .field(DONATIONS_FIELD).gte(JsonData.of(filters.minDonations()))))));
+        }
+        if (filters.documentVerifiedOnly()) {
+            queries.add(Query.of(q -> q.term(t -> t.field(DOCUMENT_VERIFIED_FIELD).value(true))));
+        }
+        return queries;
+    }
+
     /** Leaves out donors who donated too recently; a donor without a known donation stays. */
     static Query buildRestedFilter(LocalDateTime restingSince) {
         return Query.of(q -> q.bool(b -> b
                 .mustNot(m -> m.range(r -> r.untyped(u -> u
                         .field(LAST_DONATION_FIELD)
                         .gte(JsonData.of(restingSince.format(INDEX_TIME))))))));
+    }
+
+    /** Fields sorted on, highest first, before distance. */
+    static List<String> sortFieldsFor(DonorSort order) {
+        return switch (order) {
+            case NEAREST -> List.of();
+            case RATING -> List.of(RATING_FIELD, RATING_COUNT_FIELD);
+            case DONATIONS -> List.of(DONATIONS_FIELD);
+        };
     }
 
     static Query buildDonorsQuery(Set<UUID> donorIds) {
@@ -178,7 +215,14 @@ public class UserElasticSearchCustomRepositoryImpl implements UserElasticSearchC
                 .size(size);
 
         if (geoCenter != null) {
-            // nearest donors first, stable tie-break for search_after pagination
+            // the chosen order, then nearest donors first, stable tie-break for search_after pagination
+            DonorSort order = searchParams.getFilters() != null ? searchParams.getFilters().sort() : DonorSort.NEAREST;
+            sortFieldsFor(order).forEach(field -> searchBuilder.sort(s -> s.field(f -> f
+                    .field(field)
+                    .order(SortOrder.Desc)
+                    .missing("_last")
+                    // older documents may not have the field yet
+                    .unmappedType(FieldType.Double))));
             searchBuilder
                     .sort(s -> s.geoDistance(g -> g
                             .field(GEO_LOCATION_FIELD)

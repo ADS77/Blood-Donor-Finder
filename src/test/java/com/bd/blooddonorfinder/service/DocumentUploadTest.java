@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.service;
 
+import com.bd.blooddonorfinder.modules.geosearch.application.service.DonorRecordSync;
 import com.bd.blooddonorfinder.modules.notification.application.service.NotificationService;
 import com.bd.blooddonorfinder.modules.reward.application.service.RewardEvents;
 import com.bd.blooddonorfinder.modules.reward.domain.model.RewardEventType;
@@ -21,6 +22,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.mockito.Mockito.mock;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -49,7 +51,7 @@ class DocumentUploadTest {
 
     @BeforeEach
     void setUp() {
-        service = new DocumentServiceImpl(documentRepository, userRepository, storage, notificationService, rewardEvents, 300);
+        service = new DocumentServiceImpl(documentRepository, userRepository, storage, notificationService, rewardEvents, mock(DonorRecordSync.class), 300);
         when(documentRepository.save(any())).thenAnswer(call -> {
             Document saved = call.getArgument(0);
             if (saved.getId() == null) {

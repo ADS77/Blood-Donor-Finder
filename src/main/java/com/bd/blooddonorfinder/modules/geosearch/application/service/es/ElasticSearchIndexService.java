@@ -1,6 +1,5 @@
 package com.bd.blooddonorfinder.modules.geosearch.application.service.es;
 
-import java.time.LocalDateTime;
 import com.bd.blooddonorfinder.shared.messaging.model.events.UserRegisteredEvent;
 
 import java.math.BigDecimal;
@@ -17,8 +16,12 @@ public interface ElasticSearchIndexService {
     /** Brings the searchable profile fields in line with the saved user. */
     void partialUpdateProfile(User user);
 
-    /** Search hides donors who are still resting, so it has to know about each donation. */
-    void updateLastDonation(UUID userId, LocalDateTime lastDonationDate);
+    /**
+     * Brings the donor's record in line with the saved user: the last donation,
+     * since search hides donors who are still resting, and the donation count,
+     * rating and checked blood report that search filters and sorts by.
+     */
+    void updateDonorRecord(User user);
 
     /** Takes a donor out of search. Does nothing when they are not in it. */
     void removeDonor(UUID userId);

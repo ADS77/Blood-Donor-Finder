@@ -20,7 +20,6 @@ import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -94,7 +93,7 @@ public class DonorAlertBroadcaster {
         excluded.add(request.getRequester().getId().toString());
 
         List<DonorSearchDocument> found = new ArrayList<>();
-        for (BloodGroup group : donorGroupsFor(request.getBloodGroup())) {
+        for (BloodGroup group : request.getBloodGroup().donors()) {
             if (found.size() >= maxDonors) {
                 break;
             }
@@ -120,14 +119,6 @@ public class DonorAlertBroadcaster {
                 .map(UUID::toString)
                 .collect(Collectors.toSet());
         return donors.stream().filter(donor -> able.contains(donor.getId())).toList();
-    }
-
-    private static List<BloodGroup> donorGroupsFor(BloodGroup needed) {
-        return Stream.concat(
-                        Stream.of(needed),
-                        Arrays.stream(BloodGroup.values())
-                                .filter(group -> group != needed && group.isCompatibleWith(needed)))
-                .toList();
     }
 
     /** A donor who could not be alerted stays eligible for the next round. */

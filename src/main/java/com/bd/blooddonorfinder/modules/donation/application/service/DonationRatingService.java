@@ -1,5 +1,6 @@
 package com.bd.blooddonorfinder.modules.donation.application.service;
 
+import com.bd.blooddonorfinder.modules.geosearch.application.service.DonorRecordSync;
 import com.bd.blooddonorfinder.modules.reward.domain.model.RewardEventType;
 import com.bd.blooddonorfinder.modules.reward.application.service.RewardEvents;
 import com.bd.blooddonorfinder.modules.donation.application.dto.DonationRatingRequest;
@@ -42,6 +43,7 @@ public class DonationRatingService {
     private final UserRepository userRepository;
     private final NotificationService notificationService;
     private final RewardEvents rewardEvents;
+    private final DonorRecordSync donorRecordSync;
     private final int daysToRate;
 
     public DonationRatingService(DonationRatingRepository ratingRepository,
@@ -49,12 +51,14 @@ public class DonationRatingService {
                                  UserRepository userRepository,
                                  NotificationService notificationService,
                                  RewardEvents rewardEvents,
+                                 DonorRecordSync donorRecordSync,
                                  @Value("${app.donation.rating-days:7}") int daysToRate) {
         this.ratingRepository = ratingRepository;
         this.recordRepository = recordRepository;
         this.userRepository = userRepository;
         this.notificationService = notificationService;
         this.rewardEvents = rewardEvents;
+        this.donorRecordSync = donorRecordSync;
         this.daysToRate = daysToRate;
     }
 
@@ -136,6 +140,7 @@ public class DonationRatingService {
             donation.setRating(rating.getStars());
             donation.setReview(rating.getComment());
             userRepository.addDonorRating(donation.getDonor().getId(), rating.getStars());
+            donorRecordSync.recordChanged(donation.getDonor().getId());
         }
         UUID requestId = donation.getRequest().getId();
         notificationService.notify(rating.getRatee().getId(), NotificationType.RATING_RECEIVED, requestId, Map.of(
