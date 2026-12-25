@@ -55,3 +55,9 @@ rsakeys/
 Docker/prod.env
 # `*.yml` above is an IDE rule; Compose files are project source.
 !Docker/docker-compose*.yml
+
+### Markdown docs stay local only (root README stays tracked) ###
+*.md
+*.MD
+*.markdown
+!/README.md
